@@ -1,0 +1,448 @@
+// npm run smoke:panels [-- screenshot-dir]
+// Loads the real app (/) in headless Chrome and drives the right panel (UI spec 7): 标签设置, every element type's
+// tabs, the edits each control makes (store + canvas), how undo steps coalesce (typing, slider drag, stepper
+// clicks, nudges), 多选, Enter → 内容. Screenshots every panel at 1440×900 and checks 1100×800 for overflow.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { addPicture, launch } from './browser.mjs'
+
+const dir = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'niim-smoke-panels'))
+fs.mkdirSync(dir, { recursive: true })
+const check = async (name, fn) => { await fn(); console.log(`  ok  ${name}`) }
+
+const b = await launch({ viewport: { width: 1440, height: 900, deviceScaleFactor: 2 } })
+const { page } = b
+const frame = () => b.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const doc = () => b.evaluate(() => window.__store.getState().doc)
+const el = async id => (await doc()).elements.find(e => e.id === id)
+// The canvas object for an element: geometry, flips and (text) resolved text + style.
+const obj = id => b.evaluate(i => {
+  const o = window.__canvas.getObjects().find(x => x.id === i)
+  return o && { left: o.left, top: o.top, width: o.width, height: o.height, flipX: o.flipX, angle: o.angle, text: o.text, style: o.el?.style }
+}, id)
+const select = async ids => { await b.evaluate(i => window.__store.getState().select(i), ids); await frame() }
+const add = async tile => {
+  if (tile === 'image') await addPicture(page)
+  else await page.click(`[data-tile=${tile}]`)
+  await frame()
+  return b.evaluate(() => window.__store.getState().selectedIds[0])
+}
+const click = async sel => { await page.click(sel); await frame() }
+const R = s => `.right ${s}`
+const text = sel => b.evaluate(s => document.querySelector(s)?.textContent ?? null, sel)
+const tabs = () => b.evaluate(() => [...document.querySelectorAll('.right [role=tab]')].map(t => t.textContent))
+const active = () => text(R('[role=tab][aria-selected=true]'))
+const tab = async name => {
+  const i = (await tabs()).indexOf(name)
+  assert.ok(i >= 0, `tab ${name}`)
+  await click(R(`[role=tab]:nth-child(${i + 1})`))
+}
+const undo = () => click('[aria-label="撤销"]')
+const redo = () => click('[aria-label="重做"]')
+const labels = () => b.evaluate(() => [...document.querySelectorAll('.right .rl')].map(r => r.textContent))
+const pressed = label => b.evaluate(l => document.querySelector(`.right [aria-label="${l}"]`)?.getAttribute('aria-pressed'), label)
+const radio = async (group, name) => {
+  // by its text (swatch / icon segments: the text after them) or its aria-label
+  const i = await b.evaluate((g, n) => {
+    const rs = [...document.querySelectorAll(`.right [role=radiogroup][aria-label="${g}"] [role=radio]`)]
+    const exact = rs.findIndex(r => r.textContent === n || r.getAttribute('aria-label') === n)
+    return exact >= 0 ? exact : rs.findIndex(r => r.textContent.endsWith(n))
+  }, group, name)
+  assert.ok(i >= 0, `${group} → ${name}`)
+  await click(R(`[role=radiogroup][aria-label="${group}"] [role=radio]:nth-child(${i + 1})`))
+}
+const fill = async (label, value) => {
+  await page.click(R(`[aria-label="${label}"]`), { count: 3 })
+  await page.keyboard.type(value)
+  await page.keyboard.press('Enter')
+  await frame()
+}
+const noOverflow = async where => {
+  assert.ok(await b.evaluate(() => { const p = document.querySelector('.right .pbody'); return p.scrollWidth <= p.clientWidth }), `${where}: panel scrolls sideways`)
+}
+const shot = async name => {
+  await b.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+  const clip = await b.evaluate(() => { const r = document.querySelector('aside.right').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } })
+  await b.screenshot(path.join(dir, `${name}.png`), { clip })
+}
+
+try {
+  await b.open('/')
+  await b.evaluate(() => localStorage.clear())
+  await b.open('/')
+  await b.waitFor(() => window.__store && window.__canvas)
+  await frame()
+  console.log('smoke:panels 1440×900')
+
+  await check('标签设置: stock, 方向, 材质, 浓度, 整体镜像, 可打印区, 元素 list; edits are single undo steps', async () => {
+    assert.equal(await text(R('.pt b')), '标签设置')
+    assert.deepEqual(await labels(), ['标签纸', '方向', '材质', '浓度', '可打印区'])
+    assert.equal(await text(R('.stat')), '12.0 × 30.0 mm')
+    assert.match(await text(R('.row.top .help')), /上下各 1\.0 mm 不可打印/)
+    await shot('label-empty')
+    await click(R('[role=switch][aria-label="整体镜像"]'))
+    assert.equal((await doc()).label.mirror, true)
+    await page.focus(R('input[type=range][aria-label="浓度"]'))
+    await page.keyboard.press('ArrowRight')
+    await frame()
+    assert.equal((await doc()).label.density, 3)
+    assert.equal(await text(R('.sval')), '3')
+    await undo()
+    assert.equal((await doc()).label.density, 2)
+    await undo()
+    assert.equal((await doc()).label.mirror, false)
+    await radio('方向', '竖向')
+    assert.equal((await doc()).label.orientation, 'v')
+    assert.match(await text(R('.row.top .help')), /左右各/)
+    await undo()
+  })
+
+  let t
+  await check('文本 内容: opens focused with the text selected; typing is live on the canvas and one undo step', async () => {
+    t = await add('text')
+    assert.equal(await text(R('.pt b')), '文本')
+    assert.deepEqual(await tabs(), ['内容', '样式', '字体', '对齐'])
+    assert.equal(await active(), '内容')
+    assert.ok(await b.evaluate(() => document.activeElement?.matches('.right textarea') && document.activeElement.selectionEnd === 2), 'textarea focused, text selected')
+    await page.keyboard.type('花椒 Abc', { delay: 30 })
+    await frame()
+    assert.equal((await el(t)).text, '花椒 Abc')
+    assert.equal((await obj(t)).text, '花椒 Abc')
+    assert.equal(await text(R('.pt span')), '花椒 Abc')
+    assert.equal(await text(R('.meta span')), '6 字')
+    await shot('text-content')
+    await undo()
+    assert.equal((await el(t)).text, '文本', 'the typing burst is one step')
+    assert.equal(await b.evaluate(() => document.querySelector('.right textarea').value), '文本', 'undo reaches the textarea')
+    await redo()
+    assert.equal((await el(t)).text, '花椒 Abc')
+  })
+
+  await check('文本 样式: B/I/U/S, 方向, 反白, size slider (live, one step per drag), stepper, align, 字距, 按单词换行', async () => {
+    await tab('样式')
+    assert.deepEqual(await labels(), ['字形', '方向', '颜色', '字号', '对齐', '字距', '行距'])
+    for (const l of ['加粗', '斜体', '下划线', '删除线']) await click(R(`[aria-label="${l}"]`))
+    let s = (await el(t)).style
+    assert.deepEqual([s.bold, s.italic, s.underline, s.strike], [true, true, true, true])
+    assert.deepEqual([(await obj(t)).style.bold, (await obj(t)).style.strike], [true, true])
+    assert.equal(await pressed('加粗'), 'true')
+    await click(R('[aria-label="斜体"]'))
+    assert.equal((await el(t)).style.italic, false)
+    await radio('颜色', '反白')
+    assert.equal((await el(t)).style.color, 'invert')
+    assert.equal((await obj(t)).style.color, 'invert')
+    await radio('文字方向', '竖排')
+    assert.equal((await el(t)).style.vertical, true)
+    await radio('文字方向', '横排')
+    // Slider drag with a pause longer than the history window: shown live, still one undo step.
+    const before = (await el(t)).style.sizePt
+    const r = await b.evaluate(() => { const i = document.querySelector('.right input[type=range][aria-label="字号"]').getBoundingClientRect(); return { x: i.x, y: i.y + i.height / 2, w: i.width } })
+    const thumb = r.x + 7 + ((before - 3) / 37) * (r.w - 14)
+    await page.mouse.move(thumb, r.y)
+    await page.mouse.down()
+    await page.mouse.move(thumb + 30, r.y, { steps: 5 })
+    await frame()
+    const mid = (await el(t)).style.sizePt
+    assert.ok(mid > before, `live while dragging (${before} → ${mid})`)
+    assert.equal((await obj(t)).style.sizePt, mid, 'canvas follows the drag')
+    await sleep(800)
+    await page.mouse.move(thumb + 60, r.y, { steps: 5 })
+    await page.mouse.up()
+    await frame()
+    const after = (await el(t)).style.sizePt
+    assert.ok(after > mid)
+    assert.match(await text(R('.help.num')), /^≈ \d+\.\d mm · \d+ 点/)
+    await undo()
+    assert.equal((await el(t)).style.sizePt, before, 'one drag = one step')
+    for (let i = 0; i < 3; i++) await click(R('[aria-label="增大字号"]'))
+    assert.equal((await el(t)).style.sizePt, before + 1.5)
+    assert.equal(await b.evaluate(() => document.querySelector('.right [aria-label="字号（磅）"]').value), String(before + 1.5))
+    await undo()
+    assert.equal((await el(t)).style.sizePt, before, 'stepper clicks coalesce')
+    await fill('字号（磅）', '200')
+    assert.equal((await el(t)).style.sizePt, 120, 'typed size clamps to 120')
+    await undo()
+    await radio('水平对齐', '居中')
+    await radio('垂直对齐', '底部')
+    assert.deepEqual([(await el(t)).style.align, (await el(t)).style.valign], ['center', 'bottom'])
+    await click(R('[aria-label="增大字距"]'))
+    assert.equal((await el(t)).style.letterMm, 0.1)
+    await click(R('[role=switch][aria-label="按单词换行"]'))
+    assert.equal((await el(t)).style.wordWrap, false)
+    await noOverflow('文本 样式')
+    await shot('text-style')
+  })
+
+  await check('文本 字体: installed fonts listed with a preview; picking one sets the font; search filters', async () => {
+    await tab('字体')
+    const n = await b.evaluate(() => document.querySelectorAll('.right .fonts li').length)
+    assert.ok(n >= 2, `fonts listed (${n})`)
+    const name = await b.evaluate(() => document.querySelectorAll('.right .fpick')[0].querySelector('.fn').firstChild.textContent)
+    await click(R('.fonts li:nth-child(1) .fpick'))
+    const font = (await el(t)).style.font
+    assert.notEqual(font, 'PingFang SC')
+    assert.equal(await b.evaluate(() => document.querySelector('.right .fonts li.on .fn').firstChild.textContent), name)
+    await shot('text-font')
+    await page.type(R('[aria-label="搜索字体"]'), 'zzzz')
+    await frame()
+    assert.equal(await text(R('.nofont')), '没有匹配的字体')
+    await undo()
+  })
+
+  await check('文本 对齐: align to 标签 / 安全区, nudge (coalesced), mirror, rotate, X input, lock', async () => {
+    await tab('对齐')
+    assert.deepEqual(await labels(), ['对齐到', '微调', '旋转', '镜像', '位置', '尺寸', '层级'])
+    await radio('对齐参照', '标签')
+    await click(R('[aria-label="水平居中"]'))
+    let e = await el(t)
+    assert.equal(e.x, Math.round((240 - e.w) / 2))
+    assert.equal((await obj(t)).left, e.x + e.w / 2)
+    await radio('对齐参照', '安全区')
+    await click(R('[aria-label="顶对齐"]'))
+    assert.equal((await el(t)).y, 12) // 1 mm band + 0.5 mm 安全区
+    const x0 = (await el(t)).x
+    for (let i = 0; i < 3; i++) await click(R('[aria-label="右移"]'))
+    assert.equal((await el(t)).x, x0 + 3)
+    await undo()
+    assert.equal((await el(t)).x, x0, 'nudges coalesce')
+    await radio('微调步长', '1 mm')
+    await click(R('[aria-label="下移"]'))
+    assert.equal((await el(t)).y, 20)
+    await click(R('[aria-label="水平镜像"]'))
+    assert.deepEqual([(await el(t)).flipX, (await obj(t)).flipX, await pressed('水平镜像')], [true, true, 'true'])
+    await radio('旋转', '90°')
+    assert.equal((await el(t)).angle, 90)
+    assert.equal((await obj(t)).angle, 90)
+    await radio('旋转', '0°')
+    await fill('X（毫米）', '3.3')
+    assert.equal((await el(t)).x, 26) // 3.3 mm → nearest dot
+    await click(R('.field input[type=checkbox]'))
+    assert.equal((await el(t)).locked, true)
+    assert.equal(await pressed('锁定位置'), 'true')
+    await click(R('[aria-label="右移"]'))
+    assert.equal((await el(t)).x, 26, 'locked elements do not move')
+    await click(R('.field input[type=checkbox]'))
+    for (const bad of ['Infinity', '1e999', 'abc']) {
+      await fill('X（毫米）', bad)
+      await fill('旋转角度', bad)
+    }
+    assert.deepEqual([(await el(t)).x, (await el(t)).angle], [26, 0], 'non-finite input never reaches the model')
+    await fill('X（毫米）', '99999')
+    assert.equal((await el(t)).x, 4 * 240, 'X clamps to 4 label extents')
+    await undo()
+    await noOverflow('文本 对齐')
+    await shot('text-align')
+  })
+
+  await check('时间 内容: format, fixed date, offset, prefix; live preview and canvas', async () => {
+    const id = await add('time')
+    assert.equal(await active(), '内容')
+    assert.ok(await b.evaluate(() => document.activeElement?.matches('.right select')), 'time opens with its first field focused')
+    assert.deepEqual(await labels(), ['格式', '日期', '偏移', '前缀', '后缀', '预览'])
+    await page.select(R('[aria-label="日期格式"]'), 'yyyy年MM月dd日')
+    assert.equal((await el(id)).format, 'yyyy年MM月dd日')
+    await click(R('input[type=radio]:not(:checked)'))
+    assert.equal((await el(id)).source, 'fixed')
+    await page.$eval(R('[aria-label="指定日期"]'), i => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '2026-03-01')
+      i.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await frame()
+    await click(R('[aria-label="增大偏移量"]'))
+    await page.select(R('[aria-label="偏移单位"]'), 'm')
+    await page.type(R('[aria-label="前缀"]'), '开封 ')
+    await frame()
+    assert.equal(await text(R('.preview-text')), '开封 2026年04月01日')
+    assert.equal((await obj(id)).text, '开封 2026年04月01日')
+    await noOverflow('时间 内容')
+    await shot('time-content')
+  })
+
+  await check('序列号 内容: start / step / digits, prefix, preview; 打印后接着编号 is its own flag', async () => {
+    const id = await add('serial')
+    assert.equal(await text(R('.preview-text')), '001, 002, 003 …')
+    await click(R('[aria-label="增大递增"]'))
+    await page.type(R('[aria-label="前缀"]'), 'A-')
+    await frame()
+    assert.equal(await text(R('.preview-text')), 'A-001, A-003, A-005 …')
+    assert.equal((await obj(id)).text, 'A-001')
+    const before = await el(id)
+    await click(R('.field input[type=checkbox]'))
+    const after = await el(id)
+    assert.deepEqual([before.continueAfterPrint, after.continueAfterPrint, after.carryOver], [true, false, before.carryOver])
+    await shot('serial-content')
+  })
+
+  let q
+  await check('二维码: content, ECC, module size keep w = h = the symbol; live stats and the small-module hint', async () => {
+    q = await add('qr')
+    assert.deepEqual(await tabs(), ['内容', '样式', '对齐'])
+    assert.equal(await active(), '内容')
+    await tab('样式')
+    assert.deepEqual(await b.evaluate(() => [...document.querySelectorAll('.right .stat')].map(x => x.textContent)),
+      ['版本 2 · 25 × 25 模块', '29 模块 × 3 点 = 87 点 ≈ 10.9 mm'])
+    assert.match(await text(R('.pbody .ok')), /手机可扫/)
+    await radio('纠错等级', 'H')
+    assert.equal((await el(q)).ecc, 'H')
+    assert.match(await text(R('.pbody .warn')), /模块偏小（2 点 ≈ 0.25 mm），建议缩短内容或改用 L 级/)
+    await shot('qr-style')
+    await page.select(R('[aria-label="模块大小"]'), '4')
+    let e = await el(q)
+    assert.equal(e.module, 4)
+    const n = Number((await text(R('.stat'))).match(/(\d+) ×/)[1]) // 规格 … N × N 模块
+    assert.deepEqual([e.w, e.h], [(n + 4) * 4, (n + 4) * 4])
+    assert.deepEqual([(await obj(q)).width, (await obj(q)).height], [e.w, e.h])
+    await click(R('[aria-label="减小留白"]'))
+    e = await el(q)
+    assert.equal(e.w, (n + 2) * 4)
+    await tab('内容')
+    await page.click(R('textarea'), { count: 3 })
+    await page.keyboard.type('hi')
+    await frame()
+    e = await el(q)
+    assert.equal(e.text, 'hi')
+    assert.equal(e.w, (21 + 2) * 4, 'a shorter text shrinks the symbol (version 1)')
+    assert.equal(await text(R('.meta span')), '2 字符')
+    await undo()
+    await tab('对齐')
+    assert.ok(await b.evaluate(() => !document.querySelector('.right [aria-label="旋转角度"]')), 'codes: no free angle')
+    assert.ok(await b.evaluate(() => document.querySelector('.right [aria-label="宽（毫米）"]').disabled), 'fixed-module QR size follows the modules')
+    await shot('qr-align')
+  })
+
+  await check('条形码: symbology + content validate; w = modules × module; h = bars + text row', async () => {
+    const id = await add('barcode')
+    let e = await el(id)
+    assert.equal(e.w, 114)
+    await page.select(R('[aria-label="条码类型"]'), 'ean13')
+    assert.match(await text(R('.pbody .err')), /EAN-13 需要 12 或 13 位数字/)
+    assert.equal((await el(id)).w, 114, 'invalid content keeps the box')
+    await page.click(R('[aria-label="条码内容"]'), { count: 3 })
+    await page.keyboard.type('690123456789')
+    await frame()
+    assert.match(await text(R('.pbody .ok')), /有效/)
+    e = await el(id)
+    assert.equal(e.w, 95 * 2)
+    assert.equal((await obj(id)).width, e.w)
+    await shot('barcode-content')
+    await tab('样式')
+    await radio('线宽', '3 点')
+    assert.equal((await el(id)).w, 95 * 3)
+    await radio('线宽', '1 点')
+    assert.match(await text(R('.pbody .warn')), /条码线条过细/)
+    assert.equal((await el(id)).w, 95)
+    await radio('线宽', '2 点')
+    const h0 = (await el(id)).h
+    await click(R('[role=switch][aria-label="显示文字"]'))
+    assert.equal((await el(id)).h, 24, 'text off: the box is just the 3 mm bars')
+    await click(R('[aria-label="增大条高"]'))
+    assert.equal((await el(id)).h, 28)
+    await undo(); await undo()
+    assert.equal((await el(id)).h, h0)
+    assert.equal(await text(R('.stat')), '95 模块 × 2 点 = 190 点 ≈ 23.8 mm')
+    await noOverflow('条形码 样式')
+    await shot('barcode-style')
+    await tab('对齐')
+    assert.ok(await b.evaluate(() => document.querySelector('.right [aria-label="锁定比例"]').disabled), 'no 🔗 for a barcode')
+    await fill('高（毫米）', '6')
+    assert.deepEqual([(await el(id)).h, (await el(id)).w], [48, 190], 'typing H keeps the natural width')
+    await undo()
+  })
+
+  await check('图片 and 形状 panels', async () => {
+    const img = await add('image')
+    await tab('样式')
+    await radio('处理方式', '阈值')
+    assert.equal((await el(img)).mode, 'threshold')
+    await page.focus(R('input[type=range][aria-label="阈值"]'))
+    await page.keyboard.press('ArrowRight')
+    await frame()
+    assert.equal((await el(img)).threshold, 129)
+    await shot('image-style')
+    const r = await add('rect')
+    assert.deepEqual(await tabs(), ['样式', '对齐'])
+    assert.equal(await active(), '样式')
+    await radio('形状', '圆角')
+    assert.ok((await labels()).includes('圆角'))
+    await radio('填充', '黑色')
+    assert.deepEqual([(await el(r)).shape, (await el(r)).fill], ['round', true])
+    for (let i = 0; i < 2; i++) await click(R('[aria-label="增大线宽"]'))
+    assert.equal((await el(r)).strokeDots, 4)
+    await undo()
+    assert.equal((await el(r)).strokeDots, 2, 'stepper clicks coalesce')
+    await shot('shape-style')
+    const before = await el(r)
+    await radio('形状', '直线')
+    const l = await el(r)
+    assert.deepEqual([l.shape, l.w, l.h, l.y], ['line', before.w, before.strokeDots, before.y + (before.h - before.strokeDots) / 2])
+    assert.ok(!(await labels()).includes('填充'), 'a line has no fill')
+  })
+
+  await check('多选: text-like gets 对齐 · 样式 · 字体 editing all; mixed values show "—"; mixed types only 对齐', async () => {
+    const { elements } = await doc()
+    const textLike = elements.filter(e => ['text', 'time', 'serial'].includes(e.type)).map(e => e.id)
+    await select(textLike)
+    assert.equal(await text(R('.pt b')), '已选 3 个元素')
+    assert.deepEqual(await tabs(), ['对齐', '样式', '字体'])
+    await tab('样式')
+    assert.equal(await b.evaluate(() => document.querySelector('.right [aria-label="字号（磅）"]').value), '—')
+    assert.equal(await pressed('加粗'), 'mixed')
+    await click(R('[aria-label="加粗"]'))
+    assert.ok((await doc()).elements.filter(e => textLike.includes(e.id)).every(e => e.style.bold))
+    await undo()
+    await shot('multi-style')
+    const mixed = elements.filter(e => ['qr', 'barcode', 'text'].includes(e.type)).map(e => e.id)
+    await select(mixed)
+    assert.deepEqual(await tabs(), ['对齐'])
+    await radio('对齐参照', '选区')
+    await click(R('[aria-label="左对齐"]'))
+    const xs = (await doc()).elements.filter(e => mixed.includes(e.id) && !e.locked).map(e => e.x)
+    assert.equal(new Set(xs).size, 1, 'left-aligned to the selection')
+    await undo()
+    await click(R('.layers.two button'))
+    const els = (await doc()).elements.filter(e => mixed.includes(e.id)).sort((a, b) => a.x - b.x)
+    const gaps = els.slice(1).map((e, i) => e.x - (els[i].x + els[i].w))
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1, `水平等距 equalises gaps (${gaps})`)
+    await undo()
+    await noOverflow('多选 对齐')
+    await shot('multi-align')
+  })
+
+  await check('Enter on the canvas / the 元素 list: 内容 opens focused; the list selects', async () => {
+    await select([])
+    assert.ok(await b.evaluate(() => document.querySelectorAll('.right .ellist li').length >= 7))
+    await shot('label-elements')
+    await click(R('.ellist li:nth-child(4) button')) // 二维码
+    assert.equal(await text(R('.pt b')), '二维码')
+    await tab('对齐')
+    await page.focus('.viewport [role=application]')
+    await page.keyboard.press('Enter')
+    await frame(); await frame()
+    assert.equal(await active(), '内容')
+    assert.ok(await b.evaluate(() => document.activeElement?.matches('.right textarea')), 'content field focused')
+  })
+
+  await check('1100×800: every panel tab fits the 300 px column', async () => {
+    await page.setViewport({ width: 1100, height: 800, deviceScaleFactor: 1 })
+    await frame()
+    for (const e of (await doc()).elements) {
+      await select([e.id])
+      for (const name of await tabs()) {
+        await tab(name)
+        await noOverflow(`${e.type} ${name}`)
+      }
+    }
+    await select([])
+    await noOverflow('标签设置')
+  })
+
+  await check('no page errors', async () => {
+    assert.deepEqual(b.errors, [])
+  })
+  console.log(`screenshots: ${dir}`)
+} finally {
+  await b.close()
+}

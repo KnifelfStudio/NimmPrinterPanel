@@ -1,0 +1,41 @@
+{
+  "name": "niim-n1",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "smoke:render": "node tools/smoke-render.mjs",
+    "smoke:canvas": "node tools/smoke-canvas.mjs",
+    "smoke:shell": "node tools/smoke-shell.mjs",
+    "smoke:panels": "node tools/smoke-panels.mjs",
+    "smoke:warnings": "node tools/smoke-warnings.mjs",
+    "smoke:print": "node tools/smoke-print.mjs",
+    "smoke:data": "node tools/smoke-data.mjs",
+    "smoke:templates": "node tools/smoke-templates.mjs",
+    "smoke:polish": "node tools/smoke-polish.mjs"
+  },
+  "dependencies": {
+    "bwip-js": "^4.11.4",
+    "fabric": "^6.9.1",
+    "idb": "^8.0.4",
+    "papaparse": "^5.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
+    "puppeteer-core": "^26.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

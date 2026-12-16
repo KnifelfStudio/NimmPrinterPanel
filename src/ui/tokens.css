@@ -1,0 +1,78 @@
+/* Design tokens (UI spec 13). Light theme only (D12); a dark theme would redefine these. */
+:root {
+  color-scheme: light;
+
+  /* 13.1 colour */
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FA;
+  --canvas: #ECEEF1;
+  --fill: #F2F3F5;
+  --fill-hover: #E8EAED;
+  --fill-press: #DFE1E5;
+  --border: #E5E6EB;
+  --border-strong: #C9CDD4;
+  --text: #1D2129;
+  --text-2: #4E5969;
+  --text-3: #86909C;
+  --text-disabled: #C2C7CE;
+  --accent: #D93636;
+  --accent-hover: #C42F2F;
+  --accent-press: #AB2727;
+  --accent-soft: #FDECEC;
+  --accent-soft-2: #F7CFCF;
+  --ok: #13A15B;
+  --warn: #D97706;
+  --warn-text: #A35A05;
+  --warn-soft: #FFF6E5;
+  --danger: #C92A2A;
+  --danger-soft: #FFEEEE;
+  --guide: #0EA5E9;
+  --ink: #111111;
+  --scrim: rgba(29, 33, 41, .45);
+  --tip-meta: #A9AEB8; /* shortcut text on a dark tooltip */
+
+  /* 13.2 spacing, radius, size, elevation, motion */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+  --r-full: 999px;
+  --h-sm: 24px;
+  --h-md: 28px;
+  --h-lg: 32px;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06);
+  --shadow-2: 0 4px 12px rgba(16, 24, 40, .10);
+  --shadow-3: 0 12px 32px rgba(16, 24, 40, .16);
+  --t-fast: 120ms ease-out; /* hover, press, toggles */
+  --t: 180ms ease-out; /* popover / dialog fade + rise, drawer */
+
+  /* 13.3 type: size / line-height */
+  --fs-xs: 11px;  --lh-xs: 14px;
+  --fs-sm: 12px;  --lh-sm: 18px;
+  --fs-md: 13px;  --lh-md: 20px;
+  --fs-lg: 14px;  --lh-lg: 22px;
+  --fs-xl: 16px;  --lh-xl: 24px;
+  --fs-2xl: 20px; --lh-2xl: 28px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+
+  /* 12 layout */
+  --left-w: 264px;
+  --right-w: 320px;
+  --rail-w: 56px;
+}
+
+@media (max-width: 1439px) {
+  :root { --left-w: 240px; --right-w: 300px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0s; --t: 0s; }
+}

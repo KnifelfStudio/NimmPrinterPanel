@@ -1,0 +1,114 @@
+import { HEAD_DOTS, labelSizeDots, mmToDots } from '../core/units'
+import type { Doc } from '../model/types'
+
+export type Box = { x: number; y: number; w: number; h: number }
+/** A smart guide: a vertical line at x = at ('x') or a horizontal one at y = at ('y'), in dots. */
+export type Guide = { axis: 'x' | 'y'; at: number }
+
+/** Zoom steps, 1 = 100% = 1 dot per CSS px (UI spec 6.1). */
+export const ZOOMS = [1, 2, 3, 4, 6, 8, 12, 16]
+/** Space kept around the label when it fits (UI spec 6.1 适应窗口), per side, CSS px. */
+export const PAD = 48
+
+/** 适应窗口: the largest zoom step at which the label plus PAD on every side fits the viewport (at least 1). */
+export function fitZoom(view: { w: number; h: number }, label: { w: number; h: number }): number {
+  const max = Math.min((view.w - 2 * PAD) / label.w, (view.h - 2 * PAD) / label.h)
+  return ZOOMS.filter((z) => z <= max).pop() ?? ZOOMS[0]
+}
+
+/** The next zoom step up (+1) or down (−1) from `z`, clamped to the ends. */
+export const stepZoom = (z: number, dir: 1 | -1) =>
+  (dir > 0 ? ZOOMS.find((s) => s > z) : ZOOMS.filter((s) => s < z).pop()) ?? z
+
+/**
+ * Ctrl+wheel / pinch (UI spec 6.1): deltas add up until they pass ±40, then zoom one step (up = in) and start
+ * over. A change of direction or a pause longer than 300 ms (`idleMs` since the previous event) drops the rest.
+ */
+export function wheelZoom(acc: number, dy: number, idleMs: number): { acc: number; step: 0 | 1 | -1 } {
+  const a = (idleMs > 300 || Math.sign(dy) !== Math.sign(acc) ? 0 : acc) + dy
+  if (Math.abs(a) < 40) return { acc: a, step: 0 }
+  return { acc: 0, step: a < 0 ? 1 : -1 }
+}
+
+/**
+ * Pan offset along one axis for content `len` px long in a viewport `view` px long: centred (whole px) when it
+ * fits with PAD either side, otherwise `t` clamped so the content can't scroll more than PAD past its ends.
+ */
+export function place(t: number, len: number, view: number): number {
+  if (len + 2 * PAD <= view) return Math.round((view - len) / 2)
+  return Math.round(Math.min(PAD, Math.max(view - len - PAD, t)))
+}
+
+/**
+ * The part of the label under the printhead: tape wider than the head loses a band on each long edge
+ * ((tape − head)/2, the odd dot on the far edge, as fitToHead crops). Assumes a centred head (unverified).
+ */
+export function printArea(label: Doc['label'], head = HEAD_DOTS): Box {
+  const { w, h } = labelSizeDots(label)
+  const cut = Math.max(0, mmToDots(label.widthMm) - head)
+  const a = Math.floor(cut / 2)
+  return label.orientation === 'h' ? { x: 0, y: a, w, h: h - cut } : { x: a, y: 0, w: w - cut, h }
+}
+
+/** 安全区 (UI spec 1, 6.3): 0.5 mm inside the printable area, for the feed tolerance. */
+export function safeArea(label: Doc['label'], head = HEAD_DOTS): Box {
+  const p = printArea(label, head)
+  const s = mmToDots(0.5)
+  return { x: p.x + s, y: p.y + s, w: p.w - 2 * s, h: p.h - 2 * s }
+}
+
+// Snap one axis: the start, centre or end of [pos, pos+len] to the nearest target within t.
+function snapAxis(pos: number, len: number, targets: number[], t: number) {
+  const marks = [0, len / 2, len]
+  let best: number | undefined
+  for (const at of targets)
+    for (const m of marks) {
+      const d = at - (pos + m)
+      if (Math.abs(d) <= t && (best === undefined || Math.abs(d) < Math.abs(best))) best = d
+    }
+  const p = Math.round(pos + (best ?? 0))
+  // Every target the snapped box lines up with (within the half dot an odd-sized centre can be off by).
+  const hits = best === undefined ? [] : targets.filter((at) => marks.some((m) => Math.abs(p + m - at) <= 0.5))
+  return { p, hits: [...new Set(hits)] }
+}
+
+/**
+ * Smart snap for a moving box (UI spec 6.5): its edges and centre snap to the label's edges and centre lines and
+ * to `others`' edges and centres, within 6 screen px (6/zoom dots). Always rounds to whole dots; `off` (Alt, or
+ * 吸附 off) skips the smart part.
+ */
+export function snapMove(rect: Box, others: Box[], label: Box, zoom: number, off = false): { x: number; y: number; guides: Guide[] } {
+  if (off) return { x: Math.round(rect.x), y: Math.round(rect.y), guides: [] }
+  const boxes = [label, ...others]
+  const t = 6 / zoom
+  const sx = snapAxis(rect.x, rect.w, boxes.flatMap((b) => [b.x, b.x + b.w / 2, b.x + b.w]), t)
+  const sy = snapAxis(rect.y, rect.h, boxes.flatMap((b) => [b.y, b.y + b.h / 2, b.y + b.h]), t)
+  return {
+    x: sx.p, y: sy.p,
+    guides: [...sx.hits.map((at): Guide => ({ axis: 'x', at })), ...sy.hits.map((at): Guide => ({ axis: 'y', at }))],
+  }
+}
+
+export type Tick = { at: number; major: boolean; label?: number }
+
+/**
+ * Ruler ticks (UI spec 6.2) across [0, length] screen px, with the label's edge (0 mm) at `origin`: one per mm
+ * (half mm from 800%), a number every 5 mm.
+ */
+export function ticks(origin: number, zoom: number, length: number): Tick[] {
+  const step = zoom >= 8 ? 0.5 : 1
+  const px = step * 8 * zoom // 8 dots a mm
+  const out: Tick[] = []
+  for (let k = Math.ceil(-origin / px); origin + k * px <= length; k++) {
+    const mm = k * step || 0
+    const major = mm % 5 === 0
+    out.push({ at: origin + k * px, major, ...(major && { label: mm }) })
+  }
+  return out
+}
+
+/** Tab / Shift+Tab: the next element in z-order; undefined past either end, so focus can leave the canvas. */
+export function cycle(ids: string[], selected: string[], dir: 1 | -1): string | undefined {
+  const i = ids.indexOf(selected[selected.length - 1])
+  return i < 0 ? ids.at(dir === 1 ? 0 : -1) : ids[i + dir]
+}
