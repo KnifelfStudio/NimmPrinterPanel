@@ -86,9 +86,26 @@ describe('History', () => {
     h.push(a); h.push({ ...a, name: 'b' }); h.push({ ...a, name: 'c', data: { ...data, rows: [['八角']] } })
     const b = h.undo()!
     expect(b).toMatchObject({ name: 'b', data: { rows: [['花椒']] } })
-    b.data!.rows[0][0] = 'mutated'
+    expect(() => { b.data!.rows[0][0] = 'mutated' }).toThrow(TypeError) // frozen like a pushed table (dev and tests)
     expect(h.undo()!.data!.rows).toEqual([['花椒']])
     expect(h.redo()!.data).not.toBe(h.undo()!.data)
+  })
+
+  it('after undo, or a 预览 row change, the next push shares the table instead of cloning it again', () => {
+    const h = new History()
+    const data = { name: 't', columns: ['品名'], rows: [['花椒']], checked: [true], previewRow: 0 }
+    h.push({ ...d('a'), data }); h.push({ ...d('b'), data })
+    const back = h.undo()!
+    h.push({ ...back, name: 'c' })
+    const moved = { ...back.data!, previewRow: 1 }
+    h.push({ ...back, name: 'e', data: moved })
+    // The entries hand out clones, so look at what they hold through their (frozen, shared) row arrays.
+    const entries = (h as unknown as { entries: Doc[] }).entries
+    expect(entries.map((e) => e.name)).toEqual(['a', 'c', 'e'])
+    expect(entries[1].data!.rows).toBe(entries[0].data!.rows)
+    expect(entries[2].data!.rows).toBe(entries[0].data!.rows)
+    expect(entries[2].data!.previewRow).toBe(1)
+    expect(entries[1].data!.previewRow).toBe(0)
   })
 
   it('a pushed data table is frozen (dev and tests): mutating it in place would corrupt the shared history', () => {

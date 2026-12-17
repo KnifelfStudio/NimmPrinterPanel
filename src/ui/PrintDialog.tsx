@@ -347,6 +347,7 @@ export function PrintDialog() {
               </div>
             </Row>
             <Row label="标签类型"><span className="stat">{MATERIALS[lt.type === 'transparent' ? 'clear' : 'white']}（{lt.fromRoll ? '识别到标签卷' : '随标签纸'}）</span></Row>
+            {lt.unsupported && <div className="help warn-text">识别到{lt.unsupported}卷，暂不支持：会按间隙标签走纸，位置可能不准</div>}
             <Row label="整体镜像"><Switch label="整体镜像" checked={live.label.mirror} onChange={(mirror) => saveLabel({ mirror })} /></Row>
             <div className="help">浓度和镜像将保存到模板</div>
           </fieldset>

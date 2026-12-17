@@ -118,6 +118,32 @@ describe('BleTransport', () => {
     await t.write(new Uint8Array([2]))
     expect(f.order).toEqual(['ok 2'])
   })
+  it('a write over 20 B that fails is resent in 20-byte chunks, and so are later long writes', async () => {
+    const f = fakeDevice()
+    const t = new BleTransport(f.dev)
+    await t.open()
+    const sizes: number[] = []
+    f.ch.writeValueWithoutResponse = async (b: Uint8Array) => { if (b.length > 20) throw new Error('too long'); sizes.push(b.length) }
+    await t.write(new Uint8Array(25))
+    await t.write(new Uint8Array(25))
+    await t.write(new Uint8Array(9))
+    expect(sizes).toEqual([20, 5, 20, 5, 9])
+  })
+  it('open() gives up after 15 s when the GATT connect never settles', async () => {
+    vi.useFakeTimers()
+    try {
+      const f = fakeDevice()
+      f.dev.gatt.connect = () => new Promise<never>(() => {})
+      const disconnect = vi.spyOn(f.dev.gatt, 'disconnect')
+      const opened = new BleTransport(f.dev).open()
+      const check = expect(opened).rejects.toMatchObject({ name: 'NetworkError', message: '蓝牙连接超时' })
+      await vi.advanceTimersByTimeAsync(15_000)
+      await check
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('requestBle without Web Bluetooth rejects with a message', async () => {
     vi.stubGlobal('navigator', {})
     await expect(requestBle()).rejects.toThrow('Web Bluetooth')

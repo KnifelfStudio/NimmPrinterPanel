@@ -4,8 +4,9 @@ import { Listeners, type Transport } from './transport'
 // UNVERIFIED on the owner's N1: the service/characteristic ids come from niimbluelib + the niimbot wiki (facts §1
 // "BLE", FROM-SOURCE) and the N1's advertised name is unknown (facts §7 item 5). They live in N1.ble only.
 // Packets are written whole (≤ 25 bytes each), one writeValueWithoutResponse per packet, as niimbluelib's
-// NiimbotBluetoothClient (0.50.0) does: it never splits packets (Task 13 review). Fallback if a BLE print
-// garbles: chunk writes to 20 B (manual-checklist B).
+// NiimbotBluetoothClient (0.50.0) does: it never splits packets (Task 13 review). A 25-byte write needs an MTU
+// above the default 23 (20 B of payload): when a write longer than 20 B fails, this one and every later one go
+// in 20-byte chunks (UNVERIFIED on the N1 that it reassembles them, manual-checklist B).
 // Single-use: after close() create a new BleTransport (requestBle) for the next connect.
 
 // Minimal Web Bluetooth typings (not in TS's DOM lib).
@@ -23,12 +24,19 @@ type Bluetooth = {
 }
 const bluetooth = () => (navigator as Navigator & { bluetooth?: Bluetooth }).bluetooth
 
+/** Default ATT payload: MTU 23 − 3. */
+const CHUNK = 20
+/** gatt.connect() can hang with the printer off or out of range; the connect dialog would show 连接中 forever. */
+const OPEN_MS = 15_000
+
 export class BleTransport implements Transport {
   readonly kind = 'ble'
   readonly device: BleDeviceLike
   private l = new Listeners()
   private ch?: Char
   private queue: Promise<void> = Promise.resolve()
+  /** Set once a whole-packet write failed: from then on packets go in CHUNK-byte writes. */
+  private split = false
   onData = this.l.onData
   onClose = this.l.onClose
 
@@ -37,6 +45,22 @@ export class BleTransport implements Transport {
   }
 
   async open() {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => {
+      // NetworkError: the connect dialog shows it as 蓝牙连接失败 with its checklist.
+      timer = setTimeout(() => reject(Object.assign(new Error('蓝牙连接超时'), { name: 'NetworkError' })), OPEN_MS)
+    })
+    try {
+      await Promise.race([this.connect(), late])
+    } catch (e) {
+      this.device.gatt?.disconnect()
+      throw e
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  private async connect() {
     const server = await this.device.gatt!.connect()
     this.device.addEventListener('gattserverdisconnected', this.l.end)
     const ch = await (await server.getPrimaryService(N1.ble.service)).getCharacteristic(N1.ble.characteristic)
@@ -52,7 +76,18 @@ export class BleTransport implements Transport {
   write(d: Uint8Array) {
     const ch = this.ch
     if (!ch) return Promise.reject(new Error('not open'))
-    const w = this.queue.then(() => ch.writeValueWithoutResponse(d as Uint8Array<ArrayBuffer>))
+    const send = (b: Uint8Array) => ch.writeValueWithoutResponse(b as Uint8Array<ArrayBuffer>)
+    const w = this.queue.then(async () => {
+      if (!this.split || d.length <= CHUNK) {
+        try {
+          return await send(d)
+        } catch (e) {
+          if (d.length <= CHUNK) throw e // nothing smaller to try: the link itself failed
+          this.split = true
+        }
+      }
+      for (let i = 0; i < d.length; i += CHUNK) await send(d.subarray(i, i + CHUNK))
+    })
     this.queue = w.catch(() => {})
     return w
   }

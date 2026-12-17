@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FakeN1 } from '../printer/fake'
-import { connect, disconnect, openConnect, openPrint, reconnect, setFakePrinter, settleConnect, useConn } from './connection'
+import { newDoc } from '../model/defaults'
+import { connect, disconnect, labelTypeFor, openConnect, openPrint, reconnect, setFakePrinter, settleConnect, useConn } from './connection'
 
 let made: FakeN1[] = []
 const fakes = (granted: boolean, setup?: (f: FakeN1) => void) => {
@@ -49,6 +50,28 @@ describe('connect (single-flight)', () => {
     fakes(true)
     expect(await connect('usb')).toBe(true)
   }, 10_000)
+})
+
+describe('model check', () => {
+  it('no model id reported: stays connected as N1; a different model id is refused', async () => {
+    fakes(true, (f) => { f.info = { 9: '05 0b' } }) // model read answered NotSupported
+    expect(await connect('usb')).toBe(true)
+    expect(useConn.getState().info?.model).toBe('N1')
+    await disconnect()
+    fakes(true, (f) => { f.info = { 8: '0e 01' } })
+    await expect(connect('usb')).rejects.toThrow('无法识别型号（ID 3585）')
+  })
+})
+
+describe('labelTypeFor', () => {
+  const label = newDoc().label
+  const roll = (type: number) => ({ model: 'N1', headDots: 96, roll: { barCode: '1', total: 1, used: 0, type } })
+  it('a roll type the app can\'t print on is flagged; gap and transparent rolls are not', () => {
+    expect(labelTypeFor(label, roll(3))).toMatchObject({ fromRoll: false, unsupported: '连续纸' })
+    expect(labelTypeFor(label, roll(1)).unsupported).toBeUndefined()
+    expect(labelTypeFor(label, roll(5))).toMatchObject({ type: 'transparent', fromRoll: true })
+    expect(labelTypeFor(label).unsupported).toBeUndefined()
+  })
 })
 
 describe('connect dialog promise', () => {

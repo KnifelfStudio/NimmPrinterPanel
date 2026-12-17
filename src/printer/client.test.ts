@@ -51,6 +51,19 @@ describe('PrinterClient.connect', () => {
     const { c } = await ready(f)
     expect(c.info).toEqual({ model: '未知型号（ID 3585）', modelId: 3585, headDots: 96 })
   })
+  it('a model read that goes unanswered once is retried; never answered → taken as N1', async () => {
+    const f = new FakeN1()
+    const send = f.send.bind(f)
+    let dropped = 0
+    f.send = (cmd, data) => { if (cmd === 0x48 && dropped++ === 0) return; send(cmd, data) } // first model reply lost
+    const { c } = await ready(f)
+    expect(c.info).toMatchObject({ model: 'N1', modelId: 3586 })
+    expect(f.log.filter(p => p.cmd === 0x40 && p.data[0] === 8)).toHaveLength(2)
+    const g = new FakeN1()
+    g.silent.add(0x40)
+    const { c: d } = await ready(g)
+    expect(d.info).toMatchObject({ model: 'N1', modelId: undefined })
+  })
   it('no handshake reply → rejects with the §9.4 message and state error', async () => {
     const f = new FakeN1()
     f.silent.add(0xc1)
@@ -219,6 +232,15 @@ describe('PrinterClient.print', () => {
     expect(await c.print(labels(1), opts, () => {})).toEqual({ printed: 0, error: { code: 'other', message: '正在打印' } })
     expect(await job).toEqual({ printed: 2 })
     expect(c.state).toBe('ready')
+  })
+  it('one unanswered status poll is not a timeout: polling goes on and the label is confirmed', async () => {
+    const f = new FakeN1()
+    const c = new PrinterClient({ ...FAST, stallMs: 200 }) // as in TIMING: stallMs outlasts one replyMs
+    await c.connect(f)
+    const send = f.send.bind(f)
+    let dropped = 0
+    f.send = (cmd, data) => { if (cmd === 0xb3 && dropped++ === 0) return; send(cmd, data) } // first status reply lost
+    expect(await c.print(labels(2), opts, () => {})).toEqual({ printed: 2 })
   })
   it('status stuck without progress → timeout', async () => {
     const { c, f } = await ready()

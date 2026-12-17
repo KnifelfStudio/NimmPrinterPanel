@@ -49,6 +49,28 @@ export async function purgeDeleted() {
   for (const r of await db.getAll('templates')) if (r.deleted) await db.delete('templates', r.id)
 }
 
+/** A week: an unused image is kept this long, since another open tab may hold it in a document not saved yet. */
+const IMAGE_GRACE_MS = 7 * 24 * 3600_000
+
+/**
+ * Deletes the image bytes no template (deleted ones included, they can still be restored) and no draft refers to,
+ * once they're older than IMAGE_GRACE_MS. Without it, removed and replaced images (≤ 20 MB each) stayed for good.
+ * Run at start, after purgeDeleted, in the tab that holds the draft.
+ */
+export async function purgeImages(now = Date.now()) {
+  const db = await open()
+  const docs = [...(await db.getAll('templates')).map((r) => r.doc), ...(await db.getAll('draft')).map((r) => r.doc)]
+  // A draft that couldn't be parsed is kept as stored: read its elements defensively.
+  const used = new Set(docs.flatMap((d) => (Array.isArray(d?.elements) ? d.elements : [])
+    .flatMap((e) => (e?.type === 'image' && typeof e.blobId === 'string' ? [e.blobId] : []))))
+  // Keys first: only the unused images are read (their bytes can be large).
+  for (const id of await db.getAllKeys('images')) {
+    if (used.has(id)) continue
+    const r = await db.get('images', id)
+    if (r && now - (r.addedAt ?? 0) > IMAGE_GRACE_MS) await db.delete('images', id)
+  }
+}
+
 // ---- the file ----
 
 const APP = 'n1label'
@@ -110,7 +132,7 @@ function read(json: string) {
 // Images and fonts keep what's already there: an id or family that exists is the same thing.
 async function putAssets({ images, fonts }: { images: ImageRecord[]; fonts: FontRecord[] }) {
   const db = await open()
-  for (const i of images) if (!(await db.get('images', i.id))) await db.put('images', i)
+  for (const i of images) if (!(await db.get('images', i.id))) await db.put('images', { ...i, addedAt: Date.now() })
   let added = 0
   for (const f of fonts) if (!(await db.get('fonts', f.family))) await db.put('fonts', f), added++
   return added

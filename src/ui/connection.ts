@@ -107,10 +107,11 @@ async function connectOnce(kind: Kind, silent: boolean): Promise<boolean> {
   let info: PrinterInfo
   try {
     info = await client.connect(watched(t))
-    if (info.modelId !== N1.modelId) {
+    // Only a different reported model is refused: no id at all (the read went unanswered twice) is let through.
+    if (info.modelId !== undefined && info.modelId !== N1.modelId) {
       // ponytail: the spec keeps an unknown model connected with printing disabled; disconnecting is the same to the user
       await client.disconnect()
-      throw new Error(`已连接，但无法识别型号（ID ${info.modelId ?? '?'}）`)
+      throw new Error(`已连接，但无法识别型号（ID ${info.modelId}）`)
     }
   } catch (e) {
     if (cancelled) return false
@@ -173,10 +174,17 @@ export function openPrint() {
 /** RFID consumables type → stock material (facts §1g: 5 Transparent, 1 WithGaps = 白色 die-cut). */
 export const rollMaterial = (type?: number): Stock['material'] | undefined => (type === 5 ? 'clear' : type === 1 ? 'white' : undefined)
 
-/** Protocol label type for a print: from the detected roll when it reports one, else from the stock material. */
-export function labelTypeFor(label: Doc['label'], info?: PrinterInfo): { type: 'gap' | 'transparent'; fromRoll: boolean } {
+/** RFID roll types the N1 takes (facts a1) that this app can't print on yet: it only sends 1 (gap) or 5. */
+const UNSUPPORTED_ROLLS: Record<number, string> = { 3: '连续纸', 10: '黑标纸', 11: '热缩管' }
+
+/**
+ * Protocol label type for a print: from the detected roll when it reports one, else from the stock material.
+ * `unsupported`: the roll is a type the app can't print on (it would be fed as gap labels); the dialog warns.
+ */
+export function labelTypeFor(label: Doc['label'], info?: PrinterInfo): { type: 'gap' | 'transparent'; fromRoll: boolean; unsupported?: string } {
   const m = rollMaterial(info?.roll?.type)
-  return { type: (m ?? label.material) === 'clear' ? 'transparent' : 'gap', fromRoll: !!m }
+  const unsupported = info?.roll ? UNSUPPORTED_ROLLS[info.roll.type] : undefined
+  return { type: (m ?? label.material) === 'clear' ? 'transparent' : 'gap', fromRoll: !!m, unsupported }
 }
 
 /** What 关联 would map the connected roll to: the current size, in the roll's own material when it reports one. */
