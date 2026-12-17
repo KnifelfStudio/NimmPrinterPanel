@@ -24,9 +24,11 @@ export class History {
   // Same `key` within windowMs of the previous push replaces the top entry (drag/typing bursts).
   push(doc: Doc, key?: string): void {
     const now = Date.now()
-    const snap = doc.data && doc.data === this.data?.from
-      ? { ...structuredClone({ ...doc, data: undefined }), data: this.data.snap }
-      : structuredClone(doc)
+    const prev = this.data
+    // The same table, or one that only moved its 预览 row (setPreviewRow replaces `data` for that): shared again.
+    const kept = doc.data && prev?.from && prev.snap && (doc.data === prev.from ? prev.snap
+      : sameTable(doc.data, prev.from) ? { ...prev.snap, previewRow: doc.data.previewRow } : undefined)
+    const snap = kept ? { ...structuredClone({ ...doc, data: undefined }), data: kept } : structuredClone(doc)
     if (import.meta.env.DEV && doc.data && doc.data !== this.data?.from) freeze(doc.data)
     this.data = { from: doc.data, snap: snap.data }
     const coalesce = key !== undefined && key === this.lastKey && now - this.lastTime <= this.windowMs
@@ -48,16 +50,30 @@ export class History {
 
   undo(): Doc | undefined {
     if (!this.canUndo) return undefined
-    this.lastKey = undefined
-    return structuredClone(this.entries[--this.at])
+    return this.restore(--this.at)
   }
 
   redo(): Doc | undefined {
     if (!this.canRedo) return undefined
+    return this.restore(++this.at)
+  }
+
+  // Hands out a clone, and remembers its table as the entry's own: the next push shares that entry's table
+  // instead of cloning it once more (each undo + edit used to add a full copy of the table to the history).
+  private restore(at: number): Doc {
     this.lastKey = undefined
-    return structuredClone(this.entries[++this.at])
+    const entry = this.entries[at]
+    const doc = structuredClone(entry)
+    // Frozen like a pushed table: from now on it stands for the entry's, so it must not change in place either.
+    if (import.meta.env.DEV && doc.data) freeze(doc.data)
+    this.data = { from: doc.data, snap: entry.data }
+    return doc
   }
 }
+
+// Same table apart from the 预览 row: every other field is the same value or reference.
+const sameTable = (a: NonNullable<Doc['data']>, b: NonNullable<Doc['data']>) =>
+  a.rows === b.rows && a.columns === b.columns && a.checked === b.checked && a.name === b.name && a.header === b.header
 
 // Deep-freezes the table (dev only): an in-place edit then throws instead of silently corrupting the history.
 const freeze = (d: NonNullable<Doc['data']>) => {

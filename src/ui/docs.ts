@@ -9,7 +9,7 @@ import { useStore } from '../model/store'
 import type { Doc } from '../model/types'
 import { clearAll, loadDraft, saveDraft, saveRejectedDraft, type DraftRecord } from '../storage/db'
 import {
-  deleteTemplate, getTemplate, importTemplate, loadTemplate, purgeDeleted, restoreTemplate, saveTemplate,
+  deleteTemplate, getTemplate, importTemplate, loadTemplate, purgeDeleted, purgeImages, restoreTemplate, saveTemplate,
 } from '../storage/templates'
 import { toast } from './Toast'
 
@@ -277,7 +277,10 @@ export async function claimDraft(): Promise<boolean> {
 export async function restore() {
   try {
     // A second tab leaves them: the first may still be offering 撤销.
-    if (!useSession.getState().secondary) await purgeDeleted()
+    if (!useSession.getState().secondary) {
+      await purgeDeleted()
+      await purgeImages().catch((e) => console.warn('images not purged', e)) // housekeeping: never blocks the draft
+    }
     const draft = await loadDraft()
     if (!draft) return
     try {

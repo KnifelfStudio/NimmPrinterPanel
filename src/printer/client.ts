@@ -99,7 +99,10 @@ export class PrinterClient {
       })
       // Optional reads: NotSupported or silence leaves the field undefined. No heartbeat (facts §1: lid polarity unverified).
       const opt = (cmd: number, data: number[], ms?: number) => this.request(cmd, data, ms).catch(() => undefined)
-      const id = await opt(CMD.info, [INFO.modelId])
+      // A model read that goes unanswered is tried once more: one dropped reply must not make the N1 look unknown.
+      const readId = () => this.request(CMD.info, [INFO.modelId])
+      const id = await readId().catch(e => (e instanceof Halt && e.err.code === 'timeout' && !this.fault ? readId() : undefined))
+        .catch(() => undefined)
       const fw = await opt(CMD.info, [INFO.firmware])
       const bat = await opt(CMD.info, [INFO.battery])
       const lt = await opt(CMD.info, [INFO.labelType])
@@ -108,7 +111,8 @@ export class PrinterClient {
       const modelId = id?.data.length ? (id.data[0] << 8) | (id.data[1] ?? 0) : undefined
       const roll = rf && parseRfid(rf.data)
       this.info = {
-        model: modelId === N1.modelId ? 'N1' : `未知型号（ID ${modelId ?? '?'}）`,
+        // No model id (unanswered twice, or NotSupported): taken as an N1, the only model this app looks for.
+        model: modelId === N1.modelId || modelId === undefined ? 'N1' : `未知型号（ID ${modelId}）`,
         modelId, headDots: HEAD_DOTS, battery: bat?.data[0],
         labelsLeft: roll ? roll.total - roll.used : undefined, labelType: lt?.data[0],
         firmware: fw && fw.data.length >= 2 ? `${fw.data[0]}.${String(fw.data[1]).padStart(2, '0')}` : undefined,
@@ -185,6 +189,8 @@ export class PrinterClient {
   /**
    * Polls PrintStatus until the page counter reaches `target`. Progress = a new high in page, print % or feed %;
    * `stallMs` without progress, or `labelMs` in all, is a timeout (an oscillating status can't keep it alive).
+   * One unanswered poll is not a timeout by itself: it counts as no progress and polling goes on (a dropped reply
+   * over Bluetooth). Faults and disconnects still end the job at once.
    */
   private async waitPage(target: number) {
     const start = Date.now()
@@ -192,9 +198,13 @@ export class PrinterClient {
     let best = [-1, -1, -1]
     for (;;) {
       this.check()
-      const s = await this.request(CMD.status)
+      const s = await this.request(CMD.status).catch((e) => {
+        if (e instanceof Halt && e.err.code === 'timeout' && !this.fault) return undefined
+        throw e
+      })
       const v = s && s.data.length >= 2 ? [(s.data[0] << 8) | s.data[1], s.data[2] ?? 0, s.data[3] ?? 0] : undefined
-      if (v?.[0] === target) return
+      // >= rather than ===: an exact value the counter skipped would otherwise only end in a timeout.
+      if (v && v[0] >= target) return
       if (v?.some((x, i) => x > best[i])) { best = best.map((b, i) => Math.max(b, v[i])); since = Date.now() }
       else if (Date.now() - since > this.tm.stallMs) throw new Halt(TIMEOUT)
       if (Date.now() - start > this.tm.labelMs) throw new Halt(TIMEOUT)

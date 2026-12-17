@@ -9,7 +9,8 @@ export type TemplateRecord = {
   /** false: saved with 同时保存数据 unticked, so the data source is not part of this template. */
   withData?: boolean
 }
-export type ImageRecord = { id: string; name: string; type: string; w: number; h: number; data: ArrayBuffer }
+/** `addedAt`: when it was stored here (absent on images stored before it was recorded); see purgeImages. */
+export type ImageRecord = { id: string; name: string; type: string; w: number; h: number; data: ArrayBuffer; addedAt?: number }
 export type FontRecord = { family: string; name: string; data: ArrayBuffer }
 /** The working document and, when it came from or went to the library, the template it is compared against. */
 export type DraftRecord = { doc: Doc; saved?: { id: string; snapshot: string; withData: boolean } }
@@ -34,7 +35,7 @@ export const open = () => (db ??= openDB<Schema>('n1-label', 1, {
   throw e
 }))
 
-export const putImage = async (r: ImageRecord) => void (await (await open()).put('images', r))
+export const putImage = async (r: ImageRecord) => void (await (await open()).put('images', { ...r, addedAt: r.addedAt ?? Date.now() }))
 export const getImage = async (id: string) => (await open()).get('images', id)
 export const putFont = async (r: FontRecord) => void (await (await open()).put('fonts', r))
 export const allFonts = async () => (await open()).getAll('fonts')
