@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { ActiveSelection, Canvas, type FabricObject, type TBBox } from 'fabric'
+import { ActiveSelection, Canvas, type FabricObject, type TBBox, type TPointerEvent } from 'fabric'
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 import { rowRecord, type ResolveCtx } from '../core/resolve'
@@ -15,15 +15,16 @@ import { warningsOf, worst } from '../ui/useWarnings'
 import { bakeGeometry } from './objects/factory'
 import { LabelText } from './objects/LabelText'
 import { loadFonts, renderBitmap } from './render'
-import { cycle, fitZoom, place, printArea, safeArea, snapMove, stepZoom, ticks, wheelZoom, type Box, type Guide } from './snap'
+import { cycle, draggedEdge, fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, ticks, wheelZoom, type Box, type Guide } from './snap'
 import { ACCENT, LOOK, sync } from './sync'
 
 /**
- * View state, not part of the document or history (UI spec 16.4): zoom step, 适应窗口 mode, 吸附 toggle.
+ * View state, not part of the document or history (UI spec 16.4): zoom step, 适应窗口 mode, 吸附 toggle (and
+ * 缩放时吸附, which only counts while 吸附 is on).
  * Setting `fit` to true from outside (status bar) refits; setting `zoom` zooms around the viewport centre.
  */
 export const useView = create(() => ({
-  zoom: 1, fit: true, snap: loadSettings().snap, preview: false, help: false,
+  zoom: 1, fit: true, snap: loadSettings().snap, snapResize: loadSettings().snapResize, preview: false, help: false,
   grid: loadSettings().pixelGrid, nudge: loadSettings().nudgeDots,
 }))
 
@@ -79,6 +80,7 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
   let ty = 0
   let muted = false // programmatic selection changes: don't echo them back to the store
   let guides: Guide[] = []
+  let startRect: Box | undefined // the transformed object's bounding box when the gesture began
   let transforming = false // drag / resize / rotate in progress: show the size badge
   let hovered: FabricObject | undefined
   let anchor: { x: number; y: number } | undefined // screen point the next zoom change keeps fixed
@@ -186,14 +188,20 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
   // An image's corners keep its aspect (Shift frees it); everything else resizes freely (UI spec 6.4).
   canvas.on('before:transform', ({ transform }) => {
     canvas.uniformScaling = transform.target instanceof LabelBitmap && !!transform.target.original
+    transform.target.setCoords()
+    startRect = box(transform.target.getBoundingRect())
   })
   canvas.on('mouse:down:before', () => host.focus({ preventScroll: true })) // Fabric prevents the default focus move
+  // Snap targets besides the label: every unselected element, the printable area and the 安全区.
+  const snapTargets = () => {
+    const sel = canvas.getActiveObjects()
+    const others = canvas.getObjects().filter((o) => !sel.includes(o)).map((o) => box(o.getBoundingRect()))
+    others.push(printArea(doc().label), safeArea(doc().label))
+    return others
+  }
   canvas.on('object:moving', ({ target, e }) => {
     transforming = true
-    const sel = canvas.getActiveObjects()
-    const p = printArea(doc().label)
-    const others = canvas.getObjects().filter((o) => !sel.includes(o)).map((o) => box(o.getBoundingRect()))
-    others.push(p, safeArea(doc().label))
+    const others = snapTargets()
     target.setCoords() // Fabric fires 'moving' before it refreshes the coords
     const r = target.getBoundingRect()
     const { zoom, snap } = useView.getState()
@@ -202,13 +210,38 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
     target.setCoords()
     guides = s.guides
   })
-  canvas.on('object:scaling', ({ target }) => {
+  canvas.on('object:scaling', ({ target, e }) => {
     transforming = true
+    guides = snapScaling(target, e)
     // Text resizes its box, never its glyphs (UI spec 6.4): fold the scale into the box as the drag goes.
     if (target instanceof LabelText) {
       target.set({ width: target.width * target.scaleX, height: target.height * target.scaleY, scaleX: 1, scaleY: 1 })
     }
   })
+  // Resize snap (UI spec 6.5): the dragged edges snap like a move does. Only for boxes square to the label
+  // (0/90/180/270°), where the bounding box is the element's own outline.
+  const snapScaling = (target: FabricObject, e: TPointerEvent): Guide[] => {
+    const { zoom, snap, snapResize: on } = useView.getState()
+    const quarter = Math.round(target.angle / 90)
+    if (!startRect || Math.abs(target.angle - quarter * 90) > 0.01) return []
+    target.setCoords() // Fabric fires 'scaling' before it refreshes the coords
+    const r = box(target.getBoundingRect())
+    const edges = {
+      x: draggedEdge(r.x, r.x + r.w, startRect.x, startRect.x + startRect.w),
+      y: draggedEdge(r.y, r.y + r.h, startRect.y, startRect.y + startRect.h),
+    }
+    const keep = canvas.uniformScaling !== !!(e as MouseEvent).shiftKey // Shift inverts uniform scaling
+    const s = snapResize(r, edges, snapTargets(), { x: 0, y: 0, ...size() }, zoom, (e as MouseEvent).altKey || !snap || !on, keep)
+    if (s.box === r) return []
+    // At a quarter turn the screen width comes from the object's height, so its scaleY.
+    const [sw, sh] = quarter % 2 ? (['scaleY', 'scaleX'] as const) : (['scaleX', 'scaleY'] as const)
+    fitScale(target, sw, (b) => b.w, s.box.w, r.w)
+    fitScale(target, sh, (b) => b.h, s.box.h, r.h)
+    const n = box(target.getBoundingRect())
+    target.set({ left: target.left + s.box.x - n.x, top: target.top + s.box.y - n.y })
+    target.setCoords()
+    return s.guides
+  }
   canvas.on('object:rotating', ({ target, e }) => {
     transforming = true
     if (e.shiftKey) target.rotate(Math.round(target.angle / 15) * 15)
@@ -266,6 +299,7 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
   canvas.on('mouse:up', () => {
     panFrom = undefined
     transforming = false
+    startRect = undefined
     guides = []
     canvas.requestRenderAll()
   })
@@ -479,6 +513,23 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
     window.removeEventListener('keyup', onKeyUp)
     void canvas.dispose()
     host.replaceChildren()
+  }
+}
+
+/**
+ * Sets `key` (scaleX or scaleY) so that `measure(bounding box)` becomes `want`. The bounding size is linear in the
+ * scale (scaled size plus a fixed stroke), so one probe at the proportional guess and one secant step land on it.
+ */
+function fitScale(o: FabricObject, key: 'scaleX' | 'scaleY', measure: (b: Box) => number, want: number, have: number) {
+  if (Math.abs(want - have) < 1e-6 || have <= 0) return
+  const s0 = o[key]
+  const s1 = (s0 * want) / have
+  o.set({ [key]: s1 })
+  o.setCoords()
+  const got = measure(box(o.getBoundingRect()))
+  if (Math.abs(got - want) > 1e-6 && Math.abs(got - have) > 1e-9) {
+    o.set({ [key]: s0 + ((want - have) * (s1 - s0)) / (got - have) })
+    o.setCoords()
   }
 }
 
