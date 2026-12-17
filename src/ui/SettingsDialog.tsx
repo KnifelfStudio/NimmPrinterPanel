@@ -77,6 +77,10 @@ export function SettingsDialog() {
                 <span className="sl">默认开启吸附</span>
                 <Switch label="默认开启吸附" checked={s.snap} onChange={(snap) => { set({ snap }); useView.setState({ snap }) }} />
               </div>
+              <div className="srow">
+                <span className="sl">缩放时吸附<span className="help">拖控制点改大小时，边缘也吸附到标签和其他元素；吸附关闭或按住 Alt 时不吸附</span></span>
+                <Switch label="缩放时吸附" checked={s.snapResize} onChange={(snapResize) => { set({ snapResize }); useView.setState({ snapResize }) }} />
+              </div>
             </>
           ) : tab === 'data' ? <DataSection onWipe={setWipe} /> : tab === 'printer' ? (
             <>

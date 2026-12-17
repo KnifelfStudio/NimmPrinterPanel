@@ -89,6 +89,73 @@ export function snapMove(rect: Box, others: Box[], label: Box, zoom: number, off
   }
 }
 
+/** Which edge of a box a resize handle drags on one axis: its start (left / top) or its end (right / bottom). */
+export type Edge = 'start' | 'end'
+
+/**
+ * Smart snap for a box being resized (UI spec 6.5): the dragged edge on each axis (`x`, `y`) snaps to the same
+ * targets snapMove uses (label edges and centre lines, `others`' edges and centres) within 6 screen px; the other
+ * edge stays put. `keepAspect` (an image's corner) snaps whichever dragged edge is closer and scales the other
+ * axis to keep the box's proportions. Returns the box unchanged and no guides when nothing is in reach, when `off`
+ * (Alt, 吸附 off or 缩放吸附 off), or when a snap would shrink the box below 1 dot.
+ */
+export function snapResize(
+  rect: Box, edges: { x?: Edge; y?: Edge }, others: Box[], label: Box, zoom: number, off = false, keepAspect = false,
+): { box: Box; guides: Guide[] } {
+  const none = { box: rect, guides: [] }
+  if (off || (!edges.x && !edges.y)) return none
+  const boxes = [label, ...others]
+  const t = 6 / zoom
+  const xs = boxes.flatMap((b) => [b.x, b.x + b.w / 2, b.x + b.w])
+  const ys = boxes.flatMap((b) => [b.y, b.y + b.h / 2, b.y + b.h])
+  // Nearest target for one dragged edge: its distance, or undefined when none is within t.
+  const near = (at: number, targets: number[]) => {
+    let best: number | undefined
+    for (const g of targets) {
+      const d = g - at
+      if (Math.abs(d) <= t && (best === undefined || Math.abs(d) < Math.abs(best))) best = d
+    }
+    return best
+  }
+  // A box with one axis's dragged edge moved by d (its fixed edge kept), or undefined below 1 dot.
+  const grow = (b: Box, axis: 'x' | 'y', edge: Edge, d: number): Box | undefined => {
+    const [p, l] = axis === 'x' ? (['x', 'w'] as const) : (['y', 'h'] as const)
+    const len = b[l] + (edge === 'end' ? d : -d)
+    if (len < 1) return undefined
+    return { ...b, [p]: edge === 'end' ? b[p] : b[p] + d, [l]: len }
+  }
+  const edgeAt = (b: Box, axis: 'x' | 'y', edge: Edge) =>
+    axis === 'x' ? (edge === 'end' ? b.x + b.w : b.x) : (edge === 'end' ? b.y + b.h : b.y)
+
+  const dx = edges.x && near(edgeAt(rect, 'x', edges.x), xs)
+  const dy = edges.y && near(edgeAt(rect, 'y', edges.y), ys)
+  let out: Box | undefined = rect
+  if (keepAspect && edges.x && edges.y) {
+    // Snap the closer axis; the other follows the aspect ratio, growing from its own fixed edge.
+    const useX = dx !== undefined && (dy === undefined || Math.abs(dx) <= Math.abs(dy))
+    if (!useX && dy === undefined) return none
+    out = useX ? grow(rect, 'x', edges.x, dx!) : grow(rect, 'y', edges.y, dy!)
+    if (!out) return none
+    out = useX
+      ? grow(out, 'y', edges.y, (out.w / rect.w) * rect.h - rect.h)
+      : grow(out, 'x', edges.x, (out.h / rect.h) * rect.w - rect.w)
+    if (!out) return none
+  } else {
+    if (edges.x && dx !== undefined) out = grow(out, 'x', edges.x, dx) ?? out
+    if (edges.y && dy !== undefined) out = grow(out, 'y', edges.y, dy) ?? out
+  }
+  if (out === rect) return none
+  const guides: Guide[] = []
+  for (const axis of ['x', 'y'] as const) {
+    const edge = edges[axis]
+    if (!edge) continue
+    const at = edgeAt(out, axis, edge)
+    const hit = (axis === 'x' ? xs : ys).find((g) => Math.abs(g - at) <= 0.5)
+    if (hit !== undefined) guides.push({ axis, at: hit })
+  }
+  return { box: out, guides }
+}
+
 export type Tick = { at: number; major: boolean; label?: number }
 
 /**

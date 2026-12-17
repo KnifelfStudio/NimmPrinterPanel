@@ -8,13 +8,13 @@ describe('settings', () => {
 
   it('nothing stored → defaults (USB, auto-reconnect on, no offset, no rolls)', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
-    expect(DEFAULT_SETTINGS).toEqual({ connection: 'usb', autoReconnect: true, offsetXDots: 0, offsetYDots: 0, rolls: {}, nudgeDots: 1, pixelGrid: true, snap: true })
+    expect(DEFAULT_SETTINGS).toEqual({ connection: 'usb', autoReconnect: true, offsetXDots: 0, offsetYDots: 0, rolls: {}, nudgeDots: 1, pixelGrid: true, snap: true, snapResize: true })
   })
 
   it('round-trips everything it saves', () => {
     const s: Settings = {
       connection: 'ble', autoReconnect: false, offsetXDots: -3, offsetYDots: 16,
-      rolls: { '032824183': { widthMm: 14, lengthMm: 30, material: 'clear' } }, nudgeDots: 3, pixelGrid: false, snap: false,
+      rolls: { '032824183': { widthMm: 14, lengthMm: 30, material: 'clear' } }, nudgeDots: 3, pixelGrid: false, snap: false, snapResize: false,
     }
     saveSettings(s)
     expect(loadSettings()).toEqual(s)
@@ -61,7 +61,7 @@ describe('settings', () => {
 describe('editor settings (UI spec 10 编辑器)', () => {
   it('default to 1 dot, grid and snap on; bad values are ignored and the step clamped', () => {
     localStorage.clear()
-    expect(loadSettings()).toMatchObject({ nudgeDots: 1, pixelGrid: true, snap: true })
+    expect(loadSettings()).toMatchObject({ nudgeDots: 1, pixelGrid: true, snap: true, snapResize: true })
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ nudgeDots: 99, pixelGrid: 'no', snap: false }))
     expect(loadSettings()).toMatchObject({ nudgeDots: 8, pixelGrid: true, snap: false })
   })

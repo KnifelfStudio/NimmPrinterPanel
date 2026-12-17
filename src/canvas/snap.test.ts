@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newDoc } from '../model/defaults'
-import { fitZoom, place, printArea, safeArea, snapMove, stepZoom, wheelZoom, cycle, ticks } from './snap'
+import { fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, wheelZoom, cycle, ticks } from './snap'
 
 const label = { x: 0, y: 0, w: 240, h: 112 }
 
@@ -128,5 +128,42 @@ describe('Tab cycling (UI spec 11)', () => {
     expect(cycle(ids, ['c'], 1)).toBeUndefined()
     expect(cycle(ids, ['a'], -1)).toBeUndefined()
     expect(cycle([], [], 1)).toBeUndefined()
+  })
+})
+
+describe('snapResize (UI spec 6.5: resize handles snap like a move)', () => {
+  it('snaps the dragged right edge to the label centre and keeps the left edge', () => {
+    // zoom 4 → 1.5 dots; right edge 119 is 1 dot from 120
+    expect(snapResize({ x: 100, y: 30, w: 19, h: 20 }, { x: 'end' }, [], label, 4))
+      .toEqual({ box: { x: 100, y: 30, w: 20, h: 20 }, guides: [{ axis: 'x', at: 120 }] })
+  })
+  it('snaps a dragged left / top edge and keeps the right / bottom one', () => {
+    const r = snapResize({ x: 41, y: 51, w: 30, h: 20 }, { x: 'start', y: 'start' }, [{ x: 40, y: 50, w: 10, h: 10 }], label, 2)
+    expect(r.box).toEqual({ x: 40, y: 50, w: 31, h: 21 })
+    expect(r.guides).toEqual([{ axis: 'x', at: 40 }, { axis: 'y', at: 50 }])
+  })
+  it('snaps to other elements\' edges and centres', () => {
+    const other = { x: 150, y: 10, w: 20, h: 20 } // centre x 160
+    expect(snapResize({ x: 100, y: 60, w: 61, h: 10 }, { x: 'end' }, [other], label, 1).box).toEqual({ x: 100, y: 60, w: 60, h: 10 })
+  })
+  it('only snaps the axes being dragged', () => {
+    // bottom edge 111 is near the label edge 112, but only x is dragged
+    expect(snapResize({ x: 10, y: 91, w: 50, h: 20 }, { x: 'end' }, [], label, 4)).toEqual({ box: { x: 10, y: 91, w: 50, h: 20 }, guides: [] })
+  })
+  it('leaves the box alone beyond the threshold, when off, or with no dragged edge', () => {
+    const r = { x: 100, y: 30, w: 17, h: 20 }
+    expect(snapResize(r, { x: 'end' }, [], label, 4)).toEqual({ box: r, guides: [] }) // 3 dots > 1.5
+    expect(snapResize({ ...r, w: 19 }, { x: 'end' }, [], label, 4, true)).toEqual({ box: { ...r, w: 19 }, guides: [] })
+    expect(snapResize({ ...r, w: 19 }, {}, [], label, 4)).toEqual({ box: { ...r, w: 19 }, guides: [] })
+  })
+  it('never shrinks the box below 1 dot', () => {
+    // dragging the left edge to x 120 would leave w 0
+    expect(snapResize({ x: 118, y: 30, w: 2, h: 20 }, { x: 'start' }, [], label, 1).box).toEqual({ x: 118, y: 30, w: 2, h: 20 })
+  })
+  it('keeps the aspect with keepAspect: the closer edge snaps, the other axis follows', () => {
+    // right edge 119 → 120 (1 dot), bottom 75 → nearest target 56 is far; height follows 20/40
+    const r = snapResize({ x: 80, y: 55, w: 39, h: 19.5 }, { x: 'end', y: 'end' }, [], label, 4, false, true)
+    expect(r.box).toEqual({ x: 80, y: 55, w: 40, h: 20 })
+    expect(r.guides).toEqual([{ axis: 'x', at: 120 }])
   })
 })

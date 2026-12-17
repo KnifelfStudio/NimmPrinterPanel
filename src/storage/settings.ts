@@ -15,10 +15,12 @@ export type Settings = {
   nudgeDots: number
   pixelGrid: boolean
   snap: boolean
+  /** 缩放时吸附: resize handles snap too (only while 吸附 is on). */
+  snapResize: boolean
 }
 
 export const SETTINGS_KEY = 'n1.settings'
-export const DEFAULT_SETTINGS: Settings = { connection: 'usb', autoReconnect: true, offsetXDots: 0, offsetYDots: 0, rolls: {}, nudgeDots: 1, pixelGrid: true, snap: true }
+export const DEFAULT_SETTINGS: Settings = { connection: 'usb', autoReconnect: true, offsetXDots: 0, offsetYDots: 0, rolls: {}, nudgeDots: 1, pixelGrid: true, snap: true, snapResize: true }
 /** ±2 mm (UI spec 10). */
 export const MAX_OFFSET_DOTS = 16
 
@@ -47,6 +49,7 @@ export function loadSettings(): Settings {
     nudgeDots: typeof o.nudgeDots === 'number' && o.nudgeDots >= 1 ? Math.min(8, Math.round(o.nudgeDots)) : 1,
     pixelGrid: typeof o.pixelGrid === 'boolean' ? o.pixelGrid : true,
     snap: typeof o.snap === 'boolean' ? o.snap : true,
+    snapResize: typeof o.snapResize === 'boolean' ? o.snapResize : true,
   }
 }
 
