@@ -18,6 +18,13 @@ describe('parseDoc (untrusted JSON → Doc)', () => {
     expect(e).toMatchObject({ type: 'serial', continueAfterPrint: true })
   })
 
+  it('边框样式: missing → none (older saves), unknown → none (newer saves), known kept', () => {
+    const { border, ...old } = newElement('shape', at) as Extract<ReturnType<typeof newElement>, { type: 'shape' }>
+    const els = parseElements([old, { ...old, id: 'b', border: 'lace-from-the-future' }, { ...old, id: 'c', border: 'scallop' }])
+    expect(els.map((e) => (e as typeof old & { border: string }).border)).toEqual(['none', 'none', 'scallop'])
+    expect(() => parseElements([{ ...old, border: 3 }])).not.toThrow()
+  })
+
   // Rejecting would throw away a whole label over one number; the bound only has to keep the canvas sane.
   it('brings out-of-range numbers back into range', () => {
     const [e] = parseDoc({ ...newDoc(), elements: [{ ...newElement('image', at), w: 1e7, h: -3 }] }).elements

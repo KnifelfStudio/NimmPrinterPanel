@@ -13,6 +13,8 @@ export class LabelBitmap extends FabricObject {
   private src?: Source
   /** An image element's original, drawn smoothly while a handle is dragged (UI spec 16.2). */
   original?: CanvasImageSource
+  /** Without an original: draw the ready canvas stretched while a handle is dragged (边框样式). */
+  stretch?: boolean
 
   /** `make` runs lazily at the next render, and only if `key` (its inputs) changed since the last call. */
   setSource(key: string, make: () => Source) {
@@ -24,13 +26,15 @@ export class LabelBitmap extends FabricObject {
 
   _render(ctx: CanvasRenderingContext2D) {
     const { width: w, height: h } = this
-    if (this.original && (this.scaleX !== 1 || this.scaleY !== 1)) {
+    const scaled = this.scaleX !== 1 || this.scaleY !== 1
+    if (this.original && scaled) {
       ctx.imageSmoothingEnabled = true
       ctx.drawImage(this.original, -w / 2, -h / 2, w, h)
       return
     }
     ctx.imageSmoothingEnabled = false
     const src = (this.src ??= this.make())
+    if (this.stretch && scaled && src.ok) return ctx.drawImage(src.canvas, -w / 2, -h / 2, w, h)
     if (!src.ok) return hatch(ctx, w, h, src.message)
     const { canvas: c } = src
     ctx.drawImage(c, -w / 2 + Math.floor((w - c.width) / 2), -h / 2 + Math.floor((h - c.height) / 2))

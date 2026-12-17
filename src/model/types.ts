@@ -24,4 +24,6 @@ export type El =
              text: string; module: 1 | 2 | 3 | 4; showText: boolean; textSizePt: number }
   | Base & { type: 'image';   blobId: string; mode: 'dither' | 'threshold'; threshold: number; invert: boolean }
   | Base & { type: 'shape';   shape: 'rect' | 'round' | 'ellipse' | 'line'; strokeDots: number;
-             dashed: boolean; fill: boolean; radiusMm: number };
+             dashed: boolean; fill: boolean; radiusMm: number;
+             // 边框样式 (core/borders): 'none' = a plain stroke; any other id draws that pattern in a 矩形/圆角's box
+             border: string };

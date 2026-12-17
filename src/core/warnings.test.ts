@@ -184,6 +184,14 @@ describe('computeWarnings', () => {
       expect(codes(doc([ellipse, { ...cleanQr(), x: 10 }]))).toEqual(['QR_QUIET'])
       expect(codes(doc([frame, { ...cleanQr(), x: 10 }]))).toEqual([])
     })
+    it('a 边框样式 inks a band as deep as its pattern, and is hollow even with 填充 on', () => {
+      const frame = make('shape', { x: 4, y: 4, w: 392, h: 88, strokeDots: 2, fill: false, border: 'scallop' })
+      expect(codes(doc([frame, cleanQr()]))).toContain('QR_QUIET') // the scallops reach the QR's quiet zone
+      const small = make('qr', { id: 'q', x: 160, y: 30, w: 40, h: 40, text: 'a', module: 1, quiet: 2 })
+      expect(codes(doc([frame, small]))).not.toContain('QR_QUIET')
+      expect(codes(doc([{ ...frame, fill: true }, small]))).not.toContain('QR_QUIET')
+      expect(codes(doc([{ ...frame, border: 'none', fill: true }, small]))).toContain('QR_QUIET')
+    })
     it('a QR over the label edge is OUT_PRINTABLE only, not also QR_QUIET', () => {
       expect(codes(qr({ x: -20 }))).toEqual(['OUT_PRINTABLE'])
     })

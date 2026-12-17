@@ -1,4 +1,5 @@
 import { Ellipse, FabricObject, Rect } from 'fabric'
+import { bordered, renderBorder } from '../../core/borders'
 import { barcodeLayout, makeBarcode, makeQr, type CodeResult } from '../../core/codes'
 import { resolveContent, type ResolveCtx } from '../../core/resolve'
 import { mmToDots } from '../../core/units'
@@ -12,7 +13,7 @@ const classOf = (el: El): new () => FabricObject => {
   switch (el.type) {
     case 'text': case 'time': case 'serial': return LabelText
     case 'qr': case 'barcode': case 'image': return LabelBitmap
-    case 'shape': return el.shape === 'ellipse' ? Ellipse : el.shape === 'line' ? LabelLine : Rect
+    case 'shape': return bordered(el) ? LabelBitmap :  el.shape === 'ellipse' ? Ellipse : el.shape === 'line' ? LabelLine : Rect
   }
 }
 
@@ -21,7 +22,8 @@ export const sameKind = (obj: FabricObject, el: El) => obj.constructor === class
 
 // Fabric centres strokes on the path, so Rect/Ellipse paths are inset by the stroke: the outer edge then
 // sits on the element box and a 1-dot stroke covers exactly 1 dot (UI spec 16.2).
-const inset = (el: El) => (el.type === 'shape' && el.shape !== 'line' ? stroke(el.strokeDots) : 0)
+// A 边框样式 is a bitmap that fills the box: no stroke to make room for.
+const inset = (el: El) => (el.type === 'shape' && el.shape !== 'line' && !bordered(el) ? stroke(el.strokeDots) : 0)
 
 // A quarter turn swaps the box's axes about its centre: with w−h odd the turned box would sit on half dots and
 // smear 1-dot features (barcode bars measured 3/5/7 dots instead of 4/6). Nudge the centre half a dot instead.
@@ -79,6 +81,15 @@ export function updateObject(obj: FabricObject, el: El, ctx: ResolveCtx): void {
       break
     }
     case 'shape':
+      if (obj instanceof LabelBitmap) {
+        // 边框样式: drawn for the box as it is; stretched while a handle is dragged. Transparent off the pattern,
+        // so what sits under the frame still shows.
+        const { border, w, h, strokeDots } = el
+        Object.assign(obj, { stretch: true })
+        obj.setSource(JSON.stringify(['border', border, w, h, strokeDots]),
+          () => ({ ok: true, canvas: bitmapCanvas(renderBorder(border, w, h, strokeDots), false) }))
+        break
+      }
       if (obj instanceof LabelLine) {
         Object.assign(obj, { strokeDots: el.strokeDots, dashed: el.dashed })
         break
