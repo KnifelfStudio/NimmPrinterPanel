@@ -1,6 +1,7 @@
 // The trust boundary for documents that come from outside the running app: imported files, pasted elements, and
 // records saved by an older build. Every field is checked against `newElement`'s shape for that type; a missing
 // field takes its default (that is the whole migration story, e.g. serial.continueAfterPrint), a wrong one rejects.
+import { BORDER_IDS } from '../core/borders'
 import { uniqueNames } from '../core/csv'
 import { MAX_DOTS } from '../core/units'
 import { newDoc, newElement } from './defaults'
@@ -37,6 +38,8 @@ function shaped<T extends object>(raw: unknown, like: T): T {
 function field(k: string, v: unknown, d: unknown): unknown {
   // QR module is 'auto' | 1–6, barcode module 1–4
   if (k === 'module') return v === 'auto' || [1, 2, 3, 4, 5, 6].includes(v as number) ? v : fail(k)
+  // A 边框样式 this build doesn't know (a newer file) prints as a plain frame rather than costing the label.
+  if (k === 'border') return typeof v === 'string' && BORDER_IDS.includes(v) ? v : 'none'
   if (d && typeof d === 'object') return shaped(v, d)
   if (typeof v !== typeof d) fail(k)
   if (ENUMS[k] && !ENUMS[k].includes(v)) fail(k)

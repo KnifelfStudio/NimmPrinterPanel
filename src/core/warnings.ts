@@ -4,6 +4,7 @@
 import { printArea, safeArea } from '../canvas/snap'
 import type { Doc, El } from '../model/types'
 import { barsOf, bounds, type Box } from './arrange'
+import { borderBand, bordered } from './borders'
 import { qrLayout, rawBarcode, rawQr } from './codes'
 import { resolveContent, rowRecord, tokensOf } from './resolve'
 import { layoutText, type Measure } from './textLayout'
@@ -59,8 +60,11 @@ function turned(r: Box, e: El): Box {
 function touches(o: El, r: Box): boolean {
   const b = bounds(o)
   if (!overlap(b, r)) return false
-  if (o.type !== 'shape' || o.fill || o.shape === 'line' || o.angle % 90 !== 0) return true
-  const s = o.strokeDots
+  if (o.type !== 'shape' || o.shape === 'line' || o.angle % 90 !== 0) return true
+  // A 边框样式 is never filled; its ink is a band as deep as the pattern.
+  const framed = bordered(o)
+  if (o.fill && !framed) return true
+  const s = framed ? borderBand(o.border, o.w, o.h, o.strokeDots) : o.strokeDots
   const inner = { x: b.x + s, y: b.y + s, w: b.w - 2 * s, h: b.h - 2 * s }
   if (o.shape !== 'ellipse') return !within(r, inner)
   const [cx, cy, rx, ry] = [inner.x + inner.w / 2, inner.y + inner.h / 2, inner.w / 2, inner.h / 2]

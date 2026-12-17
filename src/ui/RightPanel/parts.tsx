@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type ReactNode } from 'react'
 import { fitCode } from '../../core/arrange'
+import { borderName, bordered } from '../../core/borders'
 import { NAMES } from '../../core/codes'
 import { resolveContent, rowRecord } from '../../core/resolve'
 import { useStore } from '../../model/store'
@@ -17,7 +18,7 @@ const SHAPES = { rect: ['rect', '矩形'], round: ['round', '圆角矩形'], ell
 
 /** Icon, type name and content snippet of an element (UI spec 7.0 header, 7.1 元素 list). */
 export function kindOf(e: El): [IconName, string, string] {
-  if (e.type === 'shape') return [...SHAPES[e.shape], '']
+  if (e.type === 'shape') return [...SHAPES[e.shape], bordered(e) ? borderName(e.border) : '']
   const snippet = e.type === 'barcode' ? NAMES[e.symbology] : e.type === 'image' ? (e.blobId ? '图片' : '未选择图片')
     : resolveContent(e, { now: new Date(), serialIndex: 0 }).text.split('\n')[0]
   return [ICONS[e.type], NAMES_ZH[e.type], snippet]

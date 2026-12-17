@@ -54,7 +54,7 @@ export function newElement(type: El['type'], c: { x: number; y: number }): El {
       return { ...base({ w: 80, h: 80 }), type, blobId: '', mode: 'dither', threshold: 128, invert: false } satisfies El
     case 'shape':
       return {
-        ...base({ w: 80, h: 40 }), type, shape: 'rect', strokeDots: 2, dashed: false, fill: false, radiusMm: 1,
+        ...base({ w: 80, h: 40 }), type, shape: 'rect', strokeDots: 2, dashed: false, fill: false, radiusMm: 1, border: 'none',
       } satisfies El
   }
 }

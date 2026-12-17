@@ -42,6 +42,19 @@ describe('factory: El type -> object class', () => {
     expect(createObject(shape({ shape: 'ellipse' }), rctx)).toBeInstanceOf(Ellipse)
     expect(createObject(shape({ shape: 'line' }), rctx)).toBeInstanceOf(LabelLine)
   })
+  it('a 矩形/圆角 with a 边框样式 is a LabelBitmap filling its box (no stroke inset); ellipse/line ignore it', () => {
+    const r = shape({ shape: 'rect', border: 'scallop', strokeDots: 3, w: 80, h: 40 })
+    const o = createObject(r, rctx)
+    expect(o).toBeInstanceOf(LabelBitmap)
+    expect([o.width, o.height, o.strokeWidth]).toEqual([80, 40, 0])
+    expect(createObject(shape({ shape: 'round', border: 'wave' }), rctx)).toBeInstanceOf(LabelBitmap)
+    expect(createObject(shape({ shape: 'ellipse', border: 'wave' }), rctx)).toBeInstanceOf(Ellipse)
+    expect(createObject(shape({ shape: 'line', border: 'wave' }), rctx)).toBeInstanceOf(LabelLine)
+    expect(sameKind(createObject(shape({ shape: 'rect' }), rctx), r)).toBe(false)
+    // scaled: baked straight into w/h, no stroke added back
+    o.set({ scaleX: 1.5, scaleY: 0.5 })
+    expect(bakeGeometry(o, r)).toMatchObject({ w: 120, h: 20 })
+  })
   it('sameKind tells sync when an object must be recreated', () => {
     const o = createObject(shape({ shape: 'rect' }), rctx)
     expect(sameKind(o, shape({ shape: 'round' }))).toBe(true)
@@ -60,8 +73,9 @@ describe('geometry: model <-> fabric', () => {
     ...(['text', 'time', 'serial', 'qr', 'barcode', 'image'] as const).map(t => newElement(t, at)),
     shape({ shape: 'rect', strokeDots: 3 }), shape({ shape: 'round', strokeDots: 1 }),
     shape({ shape: 'ellipse', strokeDots: 2, w: 41, h: 27 }), shape({ shape: 'line', h: 2 }),
+    shape({ shape: 'rect', border: 'hearts', strokeDots: 2, w: 81, h: 40 }),
   ]
-  it.each(all.map(e => [e.type + ('shape' in e ? ':' + e.shape : ''), e] as const))('%s round-trips', (_n, el) => {
+  it.each(all.map(e => [e.type + ('shape' in e ? ':' + e.shape + (e.border !== 'none' ? ':' + e.border : '') : ''), e] as const))('%s round-trips', (_n, el) => {
     const o = createObject({ ...el, angle: 90, flipX: true }, rctx)
     expect(o.scaleX).toBe(1)
     expect(bakeGeometry(o, el)).toEqual({ x: el.x, y: el.y, w: el.w, h: el.h, angle: 90, flipX: true, flipY: false })

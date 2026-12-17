@@ -815,3 +815,16 @@ button.docname:hover { background: var(--fill); }
 
 /* ---------- 设置: 编辑器, 数据 ---------- */
 .spanel .btn.danger { flex: none; }
+
+/* ---------- 边框样式 picker (形状 · 样式) ---------- */
+.bpick { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bgrid button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 2px; min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-2);
+  font-size: var(--fs-xs); line-height: var(--lh-xs); transition: border-color var(--t-fast);
+}
+.bgrid button:hover { border-color: var(--border-strong); color: var(--text); }
+.bgrid button[aria-checked=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
+.bgrid canvas { width: 64px; height: 40px; max-width: 100%; image-rendering: pixelated; }
+.bgrid span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
