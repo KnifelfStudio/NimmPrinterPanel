@@ -93,6 +93,18 @@ export function snapMove(rect: Box, others: Box[], label: Box, zoom: number, off
 export type Edge = 'start' | 'end'
 
 /**
+ * Which edge of [a, b] a resize is dragging, given the span [a0, b0] when the gesture began: Fabric pins one edge
+ * where it started, so the other is the dragged one. Dragging past the pinned edge flips the box, and the pinned
+ * edge then shows up as the far end. Undefined when that axis hasn't changed (or nothing is pinned).
+ */
+export function draggedEdge(a: number, b: number, a0: number, b0: number): Edge | undefined {
+  const pinned = (v: number) => Math.abs(v - a0) <= 1e-3 || Math.abs(v - b0) <= 1e-3
+  if (pinned(a) && !pinned(b)) return 'end'
+  if (pinned(b) && !pinned(a)) return 'start'
+  return undefined
+}
+
+/**
  * Smart snap for a box being resized (UI spec 6.5): the dragged edge on each axis (`x`, `y`) snaps to the same
  * targets snapMove uses (label edges and centre lines, `others`' edges and centres) within 6 screen px; the other
  * edge stays put. `keepAspect` (an image's corner) snaps whichever dragged edge is closer and scales the other

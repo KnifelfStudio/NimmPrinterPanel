@@ -15,7 +15,7 @@ import { warningsOf, worst } from '../ui/useWarnings'
 import { bakeGeometry } from './objects/factory'
 import { LabelText } from './objects/LabelText'
 import { loadFonts, renderBitmap } from './render'
-import { cycle, fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, ticks, wheelZoom, type Box, type Edge, type Guide } from './snap'
+import { cycle, draggedEdge, fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, ticks, wheelZoom, type Box, type Guide } from './snap'
 import { ACCENT, LOOK, sync } from './sync'
 
 /**
@@ -226,12 +226,9 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
     if (!startRect || Math.abs(target.angle - quarter * 90) > 0.01) return []
     target.setCoords() // Fabric fires 'scaling' before it refreshes the coords
     const r = box(target.getBoundingRect())
-    // The dragged edges are the ones that left their place at the start of the gesture; Fabric pins the other.
-    const moved = (a: number, b: number, a0: number, b0: number): Edge | undefined =>
-      Math.abs(b - b0) > 1e-3 ? 'end' : Math.abs(a - a0) > 1e-3 ? 'start' : undefined
     const edges = {
-      x: moved(r.x, r.x + r.w, startRect.x, startRect.x + startRect.w),
-      y: moved(r.y, r.y + r.h, startRect.y, startRect.y + startRect.h),
+      x: draggedEdge(r.x, r.x + r.w, startRect.x, startRect.x + startRect.w),
+      y: draggedEdge(r.y, r.y + r.h, startRect.y, startRect.y + startRect.h),
     }
     const keep = canvas.uniformScaling !== !!(e as MouseEvent).shiftKey // Shift inverts uniform scaling
     const s = snapResize(r, edges, snapTargets(), { x: 0, y: 0, ...size() }, zoom, (e as MouseEvent).altKey || !snap || !on, keep)

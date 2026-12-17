@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newDoc } from '../model/defaults'
-import { fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, wheelZoom, cycle, ticks } from './snap'
+import { fitZoom, place, printArea, safeArea, snapMove, snapResize, draggedEdge, stepZoom, wheelZoom, cycle, ticks } from './snap'
 
 const label = { x: 0, y: 0, w: 240, h: 112 }
 
@@ -165,5 +165,20 @@ describe('snapResize (UI spec 6.5: resize handles snap like a move)', () => {
     const r = snapResize({ x: 80, y: 55, w: 39, h: 19.5 }, { x: 'end', y: 'end' }, [], label, 4, false, true)
     expect(r.box).toEqual({ x: 80, y: 55, w: 40, h: 20 })
     expect(r.guides).toEqual([{ axis: 'x', at: 120 }])
+  })
+})
+
+describe('draggedEdge (which edge a resize handle drags)', () => {
+  it('is the edge that left its starting place', () => {
+    expect(draggedEdge(10, 35, 10, 30)).toBe('end')
+    expect(draggedEdge(4, 30, 10, 30)).toBe('start')
+  })
+  it('follows a flip past the pinned edge', () => {
+    // right edge dragged left past x 10: the box is now [2, 10], with the pinned edge as its end
+    expect(draggedEdge(2, 10, 10, 30)).toBe('start')
+    expect(draggedEdge(30, 41, 10, 30)).toBe('end')
+  })
+  it('is undefined while that axis is unchanged', () => {
+    expect(draggedEdge(10, 30, 10, 30)).toBeUndefined()
   })
 })
