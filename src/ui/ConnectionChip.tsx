@@ -6,7 +6,7 @@ import {
   useConn, type Kind,
 } from './connection'
 import { Dialog, useDismiss } from './Dialog'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { MATERIALS, stockText } from './stock'
 
 /** 4-level battery glyph (UI spec 9.3; the N1 reports 0–4), drawn like the mockup's. */
@@ -168,10 +168,10 @@ export function ConnectDialog() {
   }
   const connecting = busy && status === 'connecting'
   const usbOff = !isFake() && !('serial' in navigator)
-  const card = (kind: Kind, icon: string, title: string, tag: string, text: string, off?: string) => (
+  const card = (kind: Kind, icon: IconName, title: string, tag: string, text: string, off?: string) => (
     <button type="button" className={`ccard${kind === last ? ' last' : ''}`} disabled={!!off || !!busy || status === 'connecting'} data-autofocus={kind === last || undefined}
       onClick={() => void go(kind)}>
-      <span className="ct"><span className="cic" aria-hidden="true">{icon}</span>{title}<span className={kind === 'usb' ? 'tag rec' : 'tag exp'}>{tag}</span></span>
+      <span className="ct"><Icon name={icon} />{title}<span className={kind === 'usb' ? 'tag rec' : 'tag exp'}>{tag}</span></span>
       <span className="cd">{off ?? text}</span>
     </button>
   )
@@ -202,8 +202,8 @@ export function ConnectDialog() {
             </div>
           )}
           <div className="ccards">
-            {card('usb', '⌁', 'USB 数据线', '推荐', '插上即用，下次自动重连', usbOff ? '此浏览器不支持 USB 串口' : undefined)}
-            {card('ble', 'ᛒ', '蓝牙', '实验性', '无线；需先断开手机 App', bt === false ? '电脑蓝牙未开启或不可用' : undefined)}
+            {card('usb', 'usb', 'USB 数据线', '推荐', '插上即用，下次自动重连', usbOff ? '此浏览器不支持 USB 串口' : undefined)}
+            {card('ble', 'bluetooth', '蓝牙', '实验性', '无线；需先断开手机 App', bt === false ? '电脑蓝牙未开启或不可用' : undefined)}
           </div>
           <p className="chint">点击后浏览器会弹出设备列表：</p>
           <ul className="clist">

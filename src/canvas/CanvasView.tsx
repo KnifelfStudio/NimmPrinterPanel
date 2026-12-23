@@ -17,6 +17,7 @@ import { LabelText } from './objects/LabelText'
 import { loadFonts, renderBitmap } from './render'
 import { cycle, draggedEdge, fitZoom, place, printArea, safeArea, snapMove, snapResize, stepZoom, ticks, wheelZoom, type Box, type Guide } from './snap'
 import { ACCENT, LOOK, sync } from './sync'
+import { tok } from './tokens'
 
 /**
  * View state, not part of the document or history (UI spec 16.4): zoom step, 适应窗口 mode, 吸附 toggle (and
@@ -31,7 +32,6 @@ export const useView = create(() => ({
 /** The open right-click menu: where (client px) and whether it is an element's. */
 export const useMenu = create<{ at?: { x: number; y: number; onElement: boolean } }>(() => ({}))
 
-const WORKSPACE = '#ECEEF1' // --canvas
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
 const CORNER = 6 // label corner radius in dots (die-cut stock, UI spec 6.3)
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -60,7 +60,7 @@ export function CanvasView({ onDrop }: { onDrop?: DropHandler }) {
   useEffect(() => mount(host.current!, drop), [])
   return (
     <div ref={host} tabIndex={0} role="application" aria-label={`标签画布，${count} 个元素`}
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', outline: 'none', background: WORKSPACE }} />
+      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', outline: 'none', background: tok('--canvas') }} />
   )
 }
 
@@ -421,7 +421,7 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
       ctx.strokeStyle = 'rgba(217,54,54,.4)'
       ctx.strokeRect(Math.round(s.x) - 0.5, Math.round(s.y) - 0.5, Math.round(s.w) + 1, Math.round(s.h) + 1)
     }
-    ctx.strokeStyle = '#0EA5E9' // --guide
+    ctx.strokeStyle = tok('--guide')
     ctx.beginPath()
     for (const g of guides) {
       const v = Math.round((g.axis === 'x' ? tx : ty) + g.at * z) + 0.5
@@ -455,7 +455,7 @@ function mount(host: HTMLDivElement, drop: { current?: DropHandler }) {
     const g = el ? bakeGeometry(a, el) : { w: Math.round(a.getBoundingRect().width), h: Math.round(a.getBoundingRect().height) }
     const text = `${mm(g.w)} × ${mm(g.h)} mm`
     ctx.save()
-    ctx.font = `500 11px ${FONT}`
+    ctx.font = `500 12px ${FONT}`
     const bw = Math.ceil(ctx.measureText(text).width) + 16
     const x = Math.round(s.x + s.w / 2 - bw / 2)
     const y = Math.round(s.y + s.h + 12)
@@ -540,7 +540,7 @@ function badge(ctx: CanvasRenderingContext2D, x: number, y: number, error: boole
   ctx.save()
   ctx.beginPath()
   ctx.arc(x, y, BADGE_R, 0, 2 * Math.PI)
-  ctx.fillStyle = error ? '#C92A2A' : '#D97706' // --danger / --warn
+  ctx.fillStyle = tok(error ? '--danger' : '--warn')
   ctx.fill()
   ctx.lineWidth = 1.5
   ctx.strokeStyle = '#fff' // keeps it apart from black ink
@@ -574,7 +574,7 @@ function paper(ctx: CanvasRenderingContext2D, cw: number, ch: number, d: Doc, z:
   shape.roundRect(tx, ty, W, H, CORNER * z)
   const scr = (b: Box) => ({ x: tx + b.x * z, y: ty + b.y * z, w: b.w * z, h: b.h * z })
   ctx.save()
-  ctx.fillStyle = WORKSPACE
+  ctx.fillStyle = tok('--canvas')
   ctx.fillRect(0, 0, cw, ch)
   ctx.save()
   ctx.shadowColor = 'rgba(16,24,40,.10)' // --shadow-2
@@ -593,7 +593,7 @@ function paper(ctx: CanvasRenderingContext2D, cw: number, ch: number, d: Doc, z:
       const g = tile.getContext('2d')!
       g.fillStyle = '#fff'
       g.fillRect(0, 0, 16, 16)
-      g.fillStyle = '#F3F4F6'
+      g.fillStyle = tok('--checker')
       g.fillRect(0, 0, 8, 8)
       g.fillRect(8, 8, 8, 8)
     }
@@ -636,13 +636,13 @@ function paper(ctx: CanvasRenderingContext2D, cw: number, ch: number, d: Doc, z:
       const text = `不可打印 ${num(dotsToMm(horiz ? b.h : b.w))} mm`
       ctx.translate(horiz ? s.x + s.w - 20 : s.x + s.w / 2, horiz ? s.y + s.h / 2 : s.y + s.h - 20)
       if (!horiz) ctx.rotate(-Math.PI / 2)
-      ctx.font = `10px ${FONT}`
+      ctx.font = `12px ${FONT}`
       const tw = Math.ceil(ctx.measureText(text).width)
       ctx.fillStyle = 'rgba(255,255,255,.85)'
       ctx.beginPath()
-      ctx.roundRect(-tw - 5, -8, tw + 10, 16, 3)
+      ctx.roundRect(-tw - 5, -9, tw + 10, 18, 3)
       ctx.fill()
-      ctx.fillStyle = '#86909C' // --text-3
+      ctx.fillStyle = tok('--warn-text') // a warning: amber text, ≥ 4.5:1
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
       ctx.fillText(text, 0, 0.5)
@@ -651,13 +651,13 @@ function paper(ctx: CanvasRenderingContext2D, cw: number, ch: number, d: Doc, z:
   }
   const sz = scr(safeArea(d.label))
   ctx.setLineDash([4, 3])
-  ctx.strokeStyle = '#C9CDD4' // --border-strong
+  ctx.strokeStyle = tok('--border-strong')
   ctx.lineWidth = 1
   ctx.strokeRect(sz.x + 0.5, sz.y + 0.5, sz.w - 1, sz.h - 1)
   ctx.setLineDash([])
   if (!d.elements.length) {
     ctx.font = `13px ${FONT}`
-    ctx.fillStyle = '#86909C'
+    ctx.fillStyle = tok('--text-3')
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText('从左侧添加元素', tx + W / 2, ty + H / 2)
@@ -673,7 +673,7 @@ function paper(ctx: CanvasRenderingContext2D, cw: number, ch: number, d: Doc, z:
   const { widthMm, lengthMm, material } = d.label
   const printable = Math.min(mmToDots(widthMm), HEAD_DOTS)
   ctx.font = `12px ${FONT}`
-  ctx.fillStyle = '#4E5969' // --text-2
+  ctx.fillStyle = tok('--text-2')
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
   ctx.fillText(`${material === 'clear' ? '透明' : '白色'} · ${num(widthMm)} × ${num(lengthMm)} mm`
@@ -709,13 +709,13 @@ function rulers(ctx: CanvasRenderingContext2D, cw: number, ch: number, z: number
   ctx.fillRect(0, 0, cw, RULER)
   ctx.fillRect(0, 0, RULER, ch)
   if (sel) {
-    ctx.fillStyle = '#FDECEC' // --accent-soft
+    ctx.fillStyle = tok('--accent-soft')
     ctx.fillRect(Math.max(RULER, sel.x), 0, Math.max(0, sel.x + sel.w - Math.max(RULER, sel.x)), RULER)
     ctx.fillRect(0, Math.max(RULER, sel.y), RULER, Math.max(0, sel.y + sel.h - Math.max(RULER, sel.y)))
   }
   ctx.font = `10px ${FONT}`
-  ctx.fillStyle = '#86909C' // --text-3
-  ctx.strokeStyle = '#C9CDD4' // --border-strong
+  ctx.fillStyle = tok('--text-3')
+  ctx.strokeStyle = tok('--border-strong')
   ctx.lineWidth = 1
   ctx.textBaseline = 'top'
   ctx.beginPath()

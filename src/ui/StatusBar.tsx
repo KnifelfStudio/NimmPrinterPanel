@@ -40,13 +40,13 @@ export function StatusBar() {
       </button>
       <button className="sbtn" data-tip={`${MOD}0`} onClick={() => useView.setState({ fit: true })}><Icon name="fit" size="sm" />适应窗口</button>
       <span className="ssep" />
-      <span className={preview ? 'stog on' : 'stog'}>像素预览 <span className="kbd">P</span>
+      <label className={preview ? 'stog on' : 'stog'}>像素预览 <span className="kbd">P</span>
         <button className="switch sm" role="switch" aria-checked={preview} aria-label="像素预览" onClick={() => useView.setState({ preview: !preview })} />
-      </span>
+      </label>
       <span className="ssep" />
-      <span className="stog">吸附
+      <label className="stog">吸附
         <button className="switch sm" role="switch" aria-checked={snap} aria-label="吸附" onClick={() => useView.setState({ snap: !snap })} />
-      </span>
+      </label>
       <div className="spacer" />
       <span className="sr-only" aria-live="polite">{said}</span>
       {box && (

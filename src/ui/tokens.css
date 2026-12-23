@@ -11,23 +11,28 @@
   --fill-press: #DFE1E5;
   --border: #E5E6EB;
   --border-strong: #C9CDD4;
+  --border-input: #8E949E; /* input outlines: ≥ 3:1 on surface (WCAG 1.4.11); dividers keep --border */
   --text: #1D2129;
   --text-2: #4E5969;
-  --text-3: #86909C;
+  --text-3: #626D7B; /* ≥ 4.5:1 on surface, surface-2, fill, accent-soft and warn-soft */
   --text-disabled: #C2C7CE;
   --accent: #D93636;
   --accent-hover: #C42F2F;
   --accent-press: #AB2727;
   --accent-soft: #FDECEC;
   --accent-soft-2: #F7CFCF;
+  --accent-on-soft: #AB2727; /* accent text on --accent-soft: 6.0:1 (--accent there is 4.1:1) */
   --ok: #13A15B;
   --warn: #D97706;
   --warn-text: #A35A05;
   --warn-soft: #FFF6E5;
   --danger: #C92A2A;
   --danger-soft: #FFEEEE;
+  --danger-hover: #B02424;
   --guide: #0EA5E9;
   --ink: #111111;
+  --star: #B7790A; /* favourite star: ≥ 3:1 on surface */
+  --checker: #F3F4F6; /* clear-stock checkerboard */
   --scrim: rgba(29, 33, 41, .45);
   --tip-meta: #A9AEB8; /* shortcut text on a dark tooltip */
 
@@ -54,7 +59,7 @@
   --t: 180ms ease-out; /* popover / dialog fade + rise, drawer */
 
   /* 13.3 type: size / line-height */
-  --fs-xs: 11px;  --lh-xs: 14px;
+  --fs-xs: 12px;  --lh-xs: 16px; /* 12 px is the floor for any text */
   --fs-sm: 12px;  --lh-sm: 18px;
   --fs-md: 13px;  --lh-md: 20px;
   --fs-lg: 14px;  --lh-lg: 22px;

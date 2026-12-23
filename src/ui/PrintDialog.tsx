@@ -287,6 +287,7 @@ export function PrintDialog() {
                 {[errors && `${errors} 个错误`, errors < list.length && `${list.length - errors} 个提示`, badRows && `${badRows} 行有问题`].filter(Boolean).join(' · ') || '未发现问题'}
                 {capped && <span className="muted">· 仅检查前 {lint.checked} 行</span>}
                 <span className="muted">· 不影响打印</span>
+                <Icon name="chev" size="sm" />
               </summary>
               <ul>
                 {list.slice(0, MAX_LISTED).map((x) => {

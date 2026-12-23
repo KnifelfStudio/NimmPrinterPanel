@@ -4,6 +4,9 @@ import type { ReactNode } from 'react'
 const PATHS = {
   tag: <><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" /><circle cx="7.5" cy="7.5" r="1.5" /></>,
   chev: <path d="m6 9 6 6 6-6" />,
+  usb: <><circle cx="12" cy="19" r="2" /><path d="M12 17V4" /><path d="m9.5 6.5 2.5-2.5 2.5 2.5" /><path d="M12 14 7.5 11.5V9" /><path d="m12 12 4.5-2.5V7.5" /><rect x="6.5" y="7" width="2" height="2" /><circle cx="16.5" cy="6.5" r="1" /></>,
+  bluetooth: <path d="m7 7 10 10-5 5V2l5 5L7 17" />,
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
   undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
   redo: <><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></>,
   broom: <><path d="m20 4-7 7" /><path d="m9.5 9.5 5 5" /><path d="M9.5 9.5C7 9.5 4.5 11 3.5 13.5l7 7c2.5-1 4-3.5 4-6" /><path d="m7 17 2.5-2.5" /></>,
