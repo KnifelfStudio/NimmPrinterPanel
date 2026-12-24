@@ -54,7 +54,7 @@ function Card({ t, open }: { t: TemplateInfo; open: boolean }) {
         </form>
       )}
       <span className="tmeta num">{sizeText(t).replace(' mm', '').replace(' × ', '×')} · {ago(t.updatedAt)}</span>
-      <button type="button" className="ibtn xs tmore" aria-label={`${t.name} 的更多操作`} aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button>
+      <button type="button" className="ibtn xs tmore" aria-label={`${t.name} 的更多操作`} aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="more" size="sm" /></button>
       {menu && (
         <div className="popover tmenu" role="dialog" aria-label="模板操作">
           {item('打开', show)}
